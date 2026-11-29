@@ -3,3 +3,12 @@
 {"id":"git_download","query":"How do I download an existing repository from GitHub?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Downloading Code from GitHub"],"should_abstain":false}
 {"id":"git_remote","query":"What is the difference between a local repository and a remote repository?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["GitHub"],"should_abstain":false}
 {"id":"pm_kisan","query":"What are the eligibility criteria for PM-KISAN?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":[],"should_abstain":true}
+
+{"id":"git_commit","query":"How do I save my staged changes as a Git commit?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Creating Commits"],"should_abstain":false}
+{"id":"git_identity","query":"How can I configure the author name and email Git uses for commits?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Configure Name & Email for Commits"],"should_abstain":false}
+{"id":"git_clone","query":"How do I copy an existing remote repository onto my computer?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Downloading Code from GitHub"],"should_abstain":false}
+{"id":"git_branch","query":"How do I create a separate branch for my work?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Branching"],"should_abstain":false}
+{"id":"git_workflow","query":"What is the feature branch workflow used by software teams?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Feature Branch Workflow"],"should_abstain":false}
+{"id":"git_push_upstream","query":"How can I push my main branch and configure its upstream remote?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":["Uploading Code to GitHub"],"should_abstain":false}
+{"id":"unsupported_photosynthesis","query":"Explain how photosynthesis works in plants.","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":[],"should_abstain":true}
+{"id":"unsupported_django","query":"How do Django database migrations work?","version_id":"3194cce3-70d7-4e0c-b269-77f0ce9565ac","expected_sections":[],"should_abstain":true}
