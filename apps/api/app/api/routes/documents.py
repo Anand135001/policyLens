@@ -61,6 +61,7 @@ def upload_document_version(
     file: UploadFile = File(...),
     version_label: str | None = Form(default=None),
     db: Session = Depends(get_db),
+    source_url: str | None = Form(default=None),
 ):
     # Confirm parent document exists.
     document = db.get(Document, document_id)
@@ -98,6 +99,7 @@ def upload_document_version(
             document=document,
             version_label=version_label,
             storage_path=relative_path.as_posix(),
+            source_url=source_url,
         )
 
         db.add(version)
