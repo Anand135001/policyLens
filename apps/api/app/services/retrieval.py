@@ -15,6 +15,7 @@ def retrieve_chunks(
     query: str,
     version_id: UUID | None = None,
     limit: int = 5,
+    version_ids: list[UUID] | None = None,
 ) -> list[dict]:
 
     query_embedding = generate_query_embedding(query)
@@ -43,10 +44,17 @@ def retrieve_chunks(
         .limit(limit)
     )
 
-    if version_id:
-        statement = statement.where(
-            DocumentVersion.id == version_id
-        )
+    if version_id is not None and version_ids is not None:
+        raise ValueError("Provide version_id or version_ids, not both.")
+
+    if version_id is not None:
+        statement = statement.where(DocumentVersion.id == version_id)
+    
+    elif version_ids is not None:
+        if not version_ids:
+            return []
+
+        statement = statement.where(DocumentVersion.id.in_(version_ids))
 
     rows = db.execute(statement).all()
 
