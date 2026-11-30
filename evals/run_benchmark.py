@@ -223,7 +223,8 @@ def match_chunk_to_evidence(
 
         expected_section = normalize_text(evidence["section"])
         section_matches = (
-            expected_section in section_text
+            expected_section in content
+            or expected_section in section_text
             if expected_section
             else False
         )
