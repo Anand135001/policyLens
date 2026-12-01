@@ -1,0 +1,295 @@
+import argparse
+import json
+import re
+import unicodedata
+from datetime import date
+from pathlib import Path
+from statistics import mean
+
+
+def load_results(path: Path) -> list[dict]:
+    results = []
+
+    with path.open("r", encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+            if not line.strip():
+                continue
+
+            try:
+                results.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Invalid JSON on line {line_number}: {exc}"
+                ) from exc
+
+    return results
+
+
+def normalize_text(text: str) -> str:
+    """Normalize text for basic expected-answer matching."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def average(values: list[float]):
+    return mean(values) if values else None
+
+
+def score_case(result: dict, top_k: int) -> dict:
+    case = result["case"]
+    retrieval = result["retrieval"]
+    generation = result["generation"]
+
+    gold_ids = set(case.get("gold_evidence_ids", []))
+    stale_ids = set(case.get("stale_evidence_ids", []))
+
+    chunks = retrieval.get("retrieved_chunks", [])[:top_k]
+
+    retrieved_gold_ids = set()
+    retrieved_stale_ids = set()
+
+    relevant_chunk_ranks = []
+    stale_chunk_ranks = []
+    future_chunk_ranks = []
+
+    as_of_date = date.fromisoformat(case["as_of_date"])
+
+    for chunk in chunks:
+        matched_ids = set(chunk.get("matched_evidence_ids", []))
+
+        gold_matches = matched_ids & gold_ids
+        stale_matches = matched_ids & stale_ids
+
+        retrieved_gold_ids.update(gold_matches)
+        retrieved_stale_ids.update(stale_matches)
+
+        rank = chunk["rank"]
+
+        if gold_matches:
+            relevant_chunk_ranks.append(rank)
+
+        if stale_matches:
+            stale_chunk_ranks.append(rank)
+
+        revision_date = chunk.get("revision_date")
+
+        if revision_date:
+            revision = date.fromisoformat(revision_date[:10])
+
+            if revision > as_of_date:
+                future_chunk_ranks.append(rank)
+
+    # Recall@K: fraction of required evidence retrieved.
+    recall = (
+        len(retrieved_gold_ids) / len(gold_ids)
+        if gold_ids else None
+    )
+
+    # Precision@K: relevant retrieved chunks divided by K.
+    precision = len(set(relevant_chunk_ranks)) / top_k
+
+    # MRR: reciprocal rank of the first correct evidence chunk.
+    mrr = (
+        1 / min(relevant_chunk_ranks)
+        if relevant_chunk_ranks else 0.0
+    )
+
+    # Expected answer matching.
+    answer = generation.get("answer", "")
+    expected_answer = case.get("expected_answer")
+
+    if case.get("answerable", True):
+        answer_match = (
+            normalize_text(expected_answer) in normalize_text(answer)
+            if expected_answer else False
+        )
+    else:
+        answer_normalized = normalize_text(answer)
+        abstention_phrases = [
+            "insufficient evidence",
+            "could not find sufficient evidence",
+            "cannot answer",
+            "unable to answer",
+        ]
+        answer_match = any(
+            phrase in answer_normalized
+            for phrase in abstention_phrases
+        )
+
+    # Identify citations and connect [S1] to retrieved chunk rank 1.
+    citation_ids = set(re.findall(r"\[(S\d+)\]", answer))
+
+    cited_gold_evidence = False
+    invalid_citations = []
+
+    for citation_id in citation_ids:
+        rank = int(citation_id[1:])
+
+        if rank < 1 or rank > len(chunks):
+            invalid_citations.append(citation_id)
+            continue
+
+        cited_chunk = next(
+            (chunk for chunk in chunks if chunk["rank"] == rank),
+            None,
+        )
+
+        if cited_chunk is None:
+            invalid_citations.append(citation_id)
+            continue
+
+        cited_matches = set(
+            cited_chunk.get("matched_evidence_ids", [])
+        )
+
+        if cited_matches & gold_ids:
+            cited_gold_evidence = True
+
+    stale_found = bool(retrieved_stale_ids)
+    future_found = bool(future_chunk_ranks)
+
+    return {
+        "case_id": case["case_id"],
+        "recall_at_k": recall,
+        "precision_at_k": precision,
+        "mrr": mrr,
+        "expected_answer_match": answer_match,
+        "stale_evidence_found": stale_found,
+        "future_revision_found": future_found,
+        "temporal_violation": stale_found or future_found,
+        "stale_chunk_ranks": stale_chunk_ranks,
+        "future_chunk_ranks": future_chunk_ranks,
+        "gold_evidence_citation_covered": cited_gold_evidence,
+        "citation_count": len(citation_ids),
+        "invalid_citations": invalid_citations,
+        "retrieval_ms": result["timing_ms"]["retrieval"],
+        "generation_ms": result["timing_ms"]["generation"],
+        "total_ms": result["timing_ms"]["total"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Score a PolicyLens benchmark run."
+    )
+
+    parser.add_argument(
+        "--input",
+        required=True,
+        help="Path to a benchmark JSONL result file.",
+    )
+
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=5,
+    )
+
+    args = parser.parse_args()
+
+    if args.top_k < 1:
+        raise ValueError("--top-k must be positive.")
+
+    input_path = Path(args.input)
+
+    if not input_path.is_file():
+        raise FileNotFoundError(input_path)
+
+    results = load_results(input_path)
+
+    if not results:
+        raise ValueError("The benchmark result file is empty.")
+
+    scored_cases = [
+        score_case(result, args.top_k)
+        for result in results
+    ]
+
+    def rate(field):
+        return average([
+            float(item[field])
+            for item in scored_cases
+            if item[field] is not None
+        ])
+
+    summary = {
+        "run_id": results[0].get("run_id"),
+        "system": results[0].get("system", {}).get(
+            "retrieval_method", "unknown"
+        ),
+        "top_k": args.top_k,
+        "case_count": len(scored_cases),
+        "recall_at_k": rate("recall_at_k"),
+        "precision_at_k": rate("precision_at_k"),
+        "mrr": rate("mrr"),
+        "expected_answer_accuracy": rate(
+            "expected_answer_match"
+        ),
+        "stale_evidence_case_rate": rate(
+            "stale_evidence_found"
+        ),
+        "future_revision_leakage_rate": rate(
+            "future_revision_found"
+        ),
+        "temporal_violation_case_rate": rate(
+            "temporal_violation"
+        ),
+        "gold_evidence_citation_coverage": rate(
+            "gold_evidence_citation_covered"
+        ),
+        "average_retrieval_ms": rate("retrieval_ms"),
+        "average_generation_ms": rate("generation_ms"),
+        "average_total_ms": rate("total_ms"),
+        "abstention_accuracy": None,
+        "cases": scored_cases,
+    }
+
+    output_path = input_path.with_name(
+        f"{input_path.stem}_scores.json"
+    )
+
+    output_path.write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    print("\n========== POLICYLENS EVALUATION ==========")
+    print(f"Cases: {summary['case_count']}")
+    print(f"Recall@{args.top_k}: {summary['recall_at_k']:.2%}")
+    print(f"Precision@{args.top_k}: {summary['precision_at_k']:.2%}")
+    print(f"MRR: {summary['mrr']:.2f}")
+    print(
+        "Expected answer accuracy: "
+        f"{summary['expected_answer_accuracy']:.2%}"
+    )
+    print(
+        "Stale evidence case rate: "
+        f"{summary['stale_evidence_case_rate']:.2%}"
+    )
+    print(
+        "Future revision leakage: "
+        f"{summary['future_revision_leakage_rate']:.2%}"
+    )
+    print(
+        "Any temporal violation: "
+        f"{summary['temporal_violation_case_rate']:.2%}"
+    )
+    print(
+        "Gold evidence citation coverage: "
+        f"{summary['gold_evidence_citation_coverage']:.2%}"
+    )
+    print(
+        "Average retrieval time: "
+        f"{summary['average_retrieval_ms']:.2f} ms"
+    )
+    print(
+        "Average generation time: "
+        f"{summary['average_generation_ms']:.2f} ms"
+    )
+    print("Abstention accuracy: N/A (no unanswerable cases)")
+    print("===========================================")
+    print(f"\nDetailed scores saved to: {output_path}")
+
+
+if __name__ == "__main__":
+    main()
