@@ -27,7 +27,7 @@ from app.services.answer import (
     generate_grounded_answer,
 )
 from app.services.retrieval import retrieve_chunks
-
+from app.services.keyword_retrieval import retrieve_keyword_chunks
 
 def load_jsonl(path: Path) -> list[dict]:
     """Load a JSONL file: one JSON object per line."""
@@ -297,6 +297,13 @@ def main() -> None:
         action="store_true",
         help="Retrieve only the latest version available as of each case date.",
     )
+    parser.add_argument(
+        "--retriever",
+        choices=["vector", "keyword"],
+        default="vector",
+        help="Retrieval strategy to benchmark.",
+    )
+
     args = parser.parse_args()
 
     if args.top_k < 1:
@@ -329,7 +336,10 @@ def main() -> None:
         settings = get_settings()
 
         print("\n========== POLICYLENS BENCHMARK ==========")
-        print("System: Vector retrieval + grounded generation")
+        print(
+            f"System: {args.retriever.title()} retrieval "
+            "+ grounded generation"
+        )
         print(f"Cases: {len(cases)}")
         print(f"Top K: {args.top_k}")
         print(
@@ -340,14 +350,20 @@ def main() -> None:
 
         run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
-        output_path = RUNS_DIR / f"vector_{run_id}.jsonl"
+        output_path = RUNS_DIR / f"{args.retriever}_{run_id}.jsonl"
 
         with output_path.open("w", encoding="utf-8") as output:
 
             benchmark_version_ids = [
                 version.id for version in version_by_id.values()
             ]
-            
+           
+            # Select retrieval strategy.
+            if args.retriever == "vector":
+                retrieval_function = retrieve_chunks
+            else:
+                retrieval_function = retrieve_keyword_chunks
+                    
             for case_number, case in enumerate(cases, start=1):
                 case_id = case["case_id"]
                 question = case["question"]
@@ -371,7 +387,7 @@ def main() -> None:
                 else:
                     case_version_ids = benchmark_version_ids
 
-                retrieved = retrieve_chunks(
+                retrieved = retrieval_function(
                     db=db,
                     query=question,
                     version_ids=case_version_ids,
@@ -424,6 +440,11 @@ def main() -> None:
                         "content": chunk.content,
                     })
 
+                    retrieval_score = item.get("score")
+                    
+                    if retrieval_score is None and item.get("distance") is not None:
+                        retrieval_score = 1.0 - item["distance"]
+
                     retrieved_chunks.append({
                         "rank": index,
                         "chunk_id": str(chunk.id),
@@ -434,8 +455,15 @@ def main() -> None:
                         "revision_date": revision_date,
                         "pages": chunk.page_numbers,
                         "section": chunk.section_path,
-                        "cosine_distance": round(
-                            item["distance"], 6
+                        "retrieval_score": (
+                            round(retrieval_score, 6)
+                            if retrieval_score is not None
+                            else None
+                        ),
+                        "cosine_distance": (
+                            round(item["distance"], 6)
+                            if item.get("distance") is not None
+                            else None
                         ),
                         "matched_evidence_ids": matched_ids,
                         "quote_only_evidence_ids": quote_only_ids,
@@ -508,7 +536,7 @@ def main() -> None:
                         "stale_evidence_ids": case["stale_evidence_ids"],
                     },
                     "system": {
-                        "retrieval_method": "vector",
+                        "retrieval_method": args.retriever,
                         "top_k": args.top_k,
                         "temporal_filter_applied": args.temporal_filter,
                         "embedding_model": settings.embedding_model,
