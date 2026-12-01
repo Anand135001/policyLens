@@ -3,6 +3,7 @@ import json
 import re
 import unicodedata
 from datetime import date
+from datetime import date
 from pathlib import Path
 from statistics import mean
 
@@ -29,6 +30,84 @@ def normalize_text(text: str) -> str:
     """Normalize text for basic expected-answer matching."""
     text = unicodedata.normalize("NFKC", text).casefold()
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+MONTHS = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
+
+
+def normalize_dates_for_comparison(text: str) -> str:
+    """Convert common date formats into YYYY-MM-DD."""
+
+    if not text:
+        return ""
+
+    def make_iso_date(day, month, year, original):
+        try:
+            return date(
+                int(year), int(month), int(day)
+            ).isoformat()
+        except ValueError:
+            return original
+
+    # 31.3.2020, 31/3/2020, 31-3-2020
+    def replace_numeric_date(match):
+        day, month, year = match.groups()
+        return make_iso_date(day, month, year, match.group(0))
+
+    text = re.sub(
+        r"\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b",
+        replace_numeric_date,
+        text,
+    )
+
+    month_pattern = "|".join(MONTHS.keys())
+
+    # 31 March 2020
+    def replace_day_month_date(match):
+        day, month, year = match.groups()
+        month_number = MONTHS[month.lower()]
+        return make_iso_date(
+            day, month_number, year, match.group(0)
+        )
+
+    text = re.sub(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+"
+        rf"({month_pattern})\s*,?\s+(\d{{4}})\b",
+        replace_day_month_date,
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # March 31, 2020
+    def replace_month_day_date(match):
+        month, day, year = match.groups()
+        month_number = MONTHS[month.lower()]
+        return make_iso_date(
+            day, month_number, year, match.group(0)
+        )
+
+    text = re.sub(
+        rf"\b({month_pattern})\s+"
+        rf"(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s+(\d{{4}})\b",
+        replace_month_day_date,
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    return text
 
 
 def average(values: list[float]):
@@ -100,7 +179,12 @@ def score_case(result: dict, top_k: int) -> dict:
 
     if case.get("answerable", True):
         answer_match = (
-            normalize_text(expected_answer) in normalize_text(answer)
+            normalize_text(
+                normalize_dates_for_comparison(expected_answer)
+            )
+            in normalize_text(
+                normalize_dates_for_comparison(answer)
+            )
             if expected_answer else False
         )
     else:
@@ -117,7 +201,13 @@ def score_case(result: dict, top_k: int) -> dict:
         )
 
     # Identify citations and connect [S1] to retrieved chunk rank 1.
-    citation_ids = set(re.findall(r"\[(S\d+)\]", answer))
+    citation_groups = re.findall(r"\[([^\]]+)\]", answer)
+
+    citation_ids = {
+        citation_id
+        for group in citation_groups
+        for citation_id in re.findall(r"\bS\d+\b", group)
+    }
 
     cited_gold_evidence = False
     invalid_citations = []
