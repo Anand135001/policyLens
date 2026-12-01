@@ -389,13 +389,15 @@ def main() -> None:
 
                 # 5. Generate an answer using the benchmark's as-of date.
                 generation_ms = 0.0
-
+                generation_error = None
+                
                 if not sources:
                     answer = (
                         "I couldn't find sufficient evidence in the "
                         "uploaded documents to answer this question."
                     )
                     answer_status = "abstained_no_retrieved_chunks"
+                
                 else:
                     generation_question = (
                         f"Answer this question as of "
@@ -404,17 +406,27 @@ def main() -> None:
                         f"evidence is applicable.\n\n"
                         f"Question: {question}"
                     )
-
+                
                     generation_start = time.perf_counter()
-
-                    answer = generate_grounded_answer(
-                        question=generation_question,
-                        sources=sources,
-                    )
-
-                    generation_ms = (time.perf_counter() - generation_start) * 1000
-
-                    answer_status = "generated"
+                
+                    try:
+                        answer = generate_grounded_answer(
+                            question=generation_question,
+                            sources=sources,
+                        )
+                        answer_status = "generated"
+                
+                    except GenerationProviderError as exc:
+                        answer = None
+                        answer_status = "generation_failed"
+                        generation_error = str(exc)
+                
+                        print(f"  Generation failed: {generation_error}")
+                
+                    finally:
+                        generation_ms = (
+                            time.perf_counter() - generation_start
+                        ) * 1000
 
                 total_ms = (time.perf_counter() - total_start) * 1000
 
@@ -466,6 +478,7 @@ def main() -> None:
                     "generation": {
                         "status": answer_status,
                         "answer": answer,
+                        "error": generation_error,
                     },
                     "timing_ms": {
                         "retrieval": round(retrieval_ms, 2),
