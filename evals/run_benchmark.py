@@ -6,7 +6,7 @@ import sys
 import time
 import unicodedata
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 # Project paths
@@ -239,6 +239,44 @@ def match_chunk_to_evidence(
     return matched_ids, quote_only_ids
 
 
+def get_as_of_version_ids(
+    case: dict,
+    version_by_id: dict,
+    version_metadata_by_key: dict,
+) -> list:
+    """
+    Select the latest available revision for each document
+    as of the test case's date.
+    """
+    as_of_date = date.fromisoformat(case["as_of_date"])
+
+    latest_by_document = {}
+
+    for version_key, version in version_by_id.items():
+        metadata = version_metadata_by_key[version_key]
+
+        revision_date = date.fromisoformat(metadata["revision_date"])
+
+        # A revision cannot be used before its recorded date.
+        if revision_date > as_of_date:
+            continue
+
+        document_key = metadata["document_key"]
+
+        current = latest_by_document.get(document_key)
+
+        if current is None or revision_date > current[0]:
+            latest_by_document[document_key] = (
+                revision_date,
+                version,
+            )
+
+    return [
+        version.id
+        for _, version in latest_by_document.values()
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run the PolicyLens vector RAG benchmark."
@@ -253,6 +291,11 @@ def main() -> None:
         "--list-versions",
         action="store_true",
         help="List document versions currently stored in PostgreSQL.",
+    )
+    parser.add_argument(
+        "--temporal-filter",
+        action="store_true",
+        help="Retrieve only the latest version available as of each case date.",
     )
     args = parser.parse_args()
 
@@ -289,7 +332,10 @@ def main() -> None:
         print("System: Vector retrieval + grounded generation")
         print(f"Cases: {len(cases)}")
         print(f"Top K: {args.top_k}")
-        print("Temporal retrieval filter: NOT applied")
+        print(
+            "Temporal retrieval filter: "
+            + ("APPLIED" if args.temporal_filter else "NOT applied")
+        )
         print("==========================================\n")
 
         run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -316,10 +362,19 @@ def main() -> None:
                 # 3. Retrieve across all indexed versions.
                 retrieval_start = time.perf_counter()
 
+                if args.temporal_filter:
+                    case_version_ids = get_as_of_version_ids(
+                        case,
+                        version_by_id,
+                        version_metadata_by_key,
+                    )
+                else:
+                    case_version_ids = benchmark_version_ids
+
                 retrieved = retrieve_chunks(
                     db=db,
                     query=question,
-                    version_ids=benchmark_version_ids,
+                    version_ids=case_version_ids,
                     limit=args.top_k,
                 )
 
@@ -455,7 +510,7 @@ def main() -> None:
                     "system": {
                         "retrieval_method": "vector",
                         "top_k": args.top_k,
-                        "temporal_filter_applied": False,
+                        "temporal_filter_applied": args.temporal_filter,
                         "embedding_model": settings.embedding_model,
                         "configured_generation_model": (
                             settings.generation_model
