@@ -174,7 +174,7 @@ def score_case(result: dict, top_k: int) -> dict:
     )
 
     # Expected answer matching.
-    answer = generation.get("answer", "")
+    answer = generation.get("answer") or ""
     expected_answer = case.get("expected_answer")
 
     if case.get("answerable", True):
@@ -239,6 +239,7 @@ def score_case(result: dict, top_k: int) -> dict:
     future_found = bool(future_chunk_ranks)
 
     return {
+        "generation_status": generation.get("status", "unknown"),
         "case_id": case["case_id"],
         "recall_at_k": recall,
         "precision_at_k": precision,
