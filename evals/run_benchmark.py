@@ -28,6 +28,7 @@ from app.services.answer import (
 )
 from app.services.retrieval import retrieve_chunks
 from app.services.keyword_retrieval import retrieve_keyword_chunks
+from app.services.hybrid_retrieval import retrieve_hybrid_chunks
 
 def load_jsonl(path: Path) -> list[dict]:
     """Load a JSONL file: one JSON object per line."""
@@ -279,7 +280,7 @@ def get_as_of_version_ids(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run the PolicyLens vector RAG benchmark."
+        description="Run the PolicyLens retrieval benchmark."
     )
     parser.add_argument(
         "--top-k",
@@ -299,7 +300,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--retriever",
-        choices=["vector", "keyword"],
+        choices=["vector", "keyword", "hybrid"],
         default="vector",
         help="Retrieval strategy to benchmark.",
     )
@@ -359,10 +360,13 @@ def main() -> None:
             ]
            
             # Select retrieval strategy.
-            if args.retriever == "vector":
-                retrieval_function = retrieve_chunks
-            else:
-                retrieval_function = retrieve_keyword_chunks
+            retrieval_functions = {
+                "vector": retrieve_chunks,
+                "keyword": retrieve_keyword_chunks,
+                "hybrid": retrieve_hybrid_chunks,
+            }
+            
+            retrieval_function = retrieval_functions[args.retriever]
                     
             for case_number, case in enumerate(cases, start=1):
                 case_id = case["case_id"]
