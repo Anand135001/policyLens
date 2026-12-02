@@ -77,7 +77,10 @@ def retrieve_keyword_chunks(
         .where(
             search_vector.op("@@")(search_query)
         )
-        .order_by(rank.desc())
+        .order_by(
+            rank.desc(),
+            DocumentChunk.id.asc(),               
+        )
         .limit(limit)
     )
 

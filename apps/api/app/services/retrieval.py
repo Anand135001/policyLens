@@ -40,7 +40,10 @@ def retrieve_chunks(
                 query_embedding
             ) <= MAX_COSINE_DISTANCE,
         )
-        .order_by(distance)
+        .order_by(
+            distance.asc(),
+            DocumentChunk.id.asc(),
+        )
         .limit(limit)
     )
 
