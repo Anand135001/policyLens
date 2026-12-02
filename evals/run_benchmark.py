@@ -299,6 +299,11 @@ def main() -> None:
         help="Retrieve only the latest version available as of each case date.",
     )
     parser.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="Evaluate retrieval without calling an LLM provider.",
+    )
+    parser.add_argument(
         "--retriever",
         choices=["vector", "keyword", "hybrid"],
         default="vector",
@@ -474,11 +479,15 @@ def main() -> None:
                         "content": chunk.content,
                     })
 
-                # 5. Generate an answer using the benchmark's as-of date.
-                generation_ms = 0.0
+                # 5. Generate an answer, unless this is a retrieval-only run.
+                generation_ms = None if args.retrieval_only else 0.0
                 generation_error = None
                 
-                if not sources:
+                if args.retrieval_only:
+                    answer = None
+                    answer_status = "skipped_retrieval_only"
+                
+                elif not sources:
                     answer = (
                         "I couldn't find sufficient evidence in the "
                         "uploaded documents to answer this question."
@@ -507,14 +516,13 @@ def main() -> None:
                         answer = None
                         answer_status = "generation_failed"
                         generation_error = str(exc)
-                
                         print(f"  Generation failed: {generation_error}")
                 
                     finally:
                         generation_ms = (
                             time.perf_counter() - generation_start
                         ) * 1000
-
+                
                 total_ms = (time.perf_counter() - total_start) * 1000
 
                 # Preserve retrieval order while removing duplicates.
@@ -540,6 +548,7 @@ def main() -> None:
                         "stale_evidence_ids": case["stale_evidence_ids"],
                     },
                     "system": {
+                        "retrieval_only": args.retrieval_only,
                         "retrieval_method": args.retriever,
                         "top_k": args.top_k,
                         "temporal_filter_applied": args.temporal_filter,
