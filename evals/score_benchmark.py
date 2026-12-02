@@ -159,20 +159,25 @@ def score_case(result: dict, top_k: int) -> dict:
                 future_chunk_ranks.append(rank)
 
     # Recall@K: fraction of required evidence retrieved.
-    recall = (
-        len(retrieved_gold_ids) / len(gold_ids)
-        if gold_ids else None
-    )
-
-    # Precision@K: relevant retrieved chunks divided by K.
-    precision = len(set(relevant_chunk_ranks)) / top_k
-
-    # MRR: reciprocal rank of the first correct evidence chunk.
-    mrr = (
-        1 / min(relevant_chunk_ranks)
-        if relevant_chunk_ranks else 0.0
-    )
-
+    if not case.get("answerable", True):
+        recall = None
+        precision = None
+        mrr = None
+    else:
+        recall = (
+            len(retrieved_gold_ids) / len(gold_ids)
+            if gold_ids else None
+        )
+    
+        # Precision@K: relevant retrieved chunks divided by K.
+        precision = len(set(relevant_chunk_ranks)) / top_k
+    
+        # MRR: reciprocal rank of the first correct evidence chunk.
+        mrr = (
+            1 / min(relevant_chunk_ranks)
+            if relevant_chunk_ranks else 0.0
+        )
+        
     # Detect retrieval-only benchmark runs.
     retrieval_only = result.get("system", {}).get(
         "retrieval_only", False

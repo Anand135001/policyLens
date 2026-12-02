@@ -182,20 +182,21 @@ def match_chunk_to_evidence(
     chunk,
     version_key: str | None,
     evidence_by_version: dict,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str]]:
     """
-    Match a retrieved database chunk to manually recorded evidence.
+    Match retrieved content against manually annotated evidence.
 
-    A full match requires:
-      1. The evidence belongs to the same document version.
-      2. Its quote appears in the chunk.
-      3. Its section matches the chunk's section metadata.
-      4. Its page number appears in the chunk's page metadata.
+    Returns:
+      1. content_match_ids: exact quote matches in the correct version.
+      2. metadata_verified_ids: quote matches with valid section and page.
+      3. metadata_mismatch_ids: quote matches with section or page mismatch.
 
-    Also returns quote-only matches to help diagnose metadata mismatches.
+    Content matching determines retrieval relevance.
+    Metadata verification independently evaluates provenance quality.
     """
+
     if version_key is None:
-        return [], []
+        return [], [], []
 
     content = normalize_text(chunk.content)
 
@@ -210,8 +211,9 @@ def match_chunk_to_evidence(
     page_values = chunk.page_numbers or []
     page_set = {str(value) for value in page_values}
 
-    matched_ids = []
-    quote_only_ids = []
+    content_match_ids = []
+    metadata_verified_ids = []
+    metadata_mismatch_ids = []
 
     for evidence in evidence_by_version.get(version_key, []):
         quote = normalize_text(evidence["quote"])
@@ -220,9 +222,10 @@ def match_chunk_to_evidence(
             continue
 
         evidence_id = evidence["evidence_id"]
-        quote_only_ids.append(evidence_id)
+        content_match_ids.append(evidence_id)
 
         expected_section = normalize_text(evidence["section"])
+
         section_matches = (
             expected_section in content
             or expected_section in section_text
@@ -230,14 +233,18 @@ def match_chunk_to_evidence(
             else False
         )
 
-        page_matches = (
-            str(evidence["page_number"]) in page_set
-        )
+        page_matches = (str(evidence["page_number"]) in page_set)
 
         if section_matches and page_matches:
-            matched_ids.append(evidence_id)
+            metadata_verified_ids.append(evidence_id)
+        else:
+            metadata_mismatch_ids.append(evidence_id)
 
-    return matched_ids, quote_only_ids
+    return (
+        content_match_ids,
+        metadata_verified_ids,
+        metadata_mismatch_ids,
+    )
 
 
 def get_as_of_version_ids(
@@ -422,12 +429,13 @@ def main() -> None:
                         db_version_id
                     )
 
-                    matched_ids, quote_only_ids = (
-                        match_chunk_to_evidence(
-                            chunk,
-                            version_key,
-                            evidence_by_version,
-                        )
+                    (   matched_ids,
+                        metadata_verified_ids,
+                        metadata_mismatch_ids,
+                    ) = match_chunk_to_evidence(
+                        chunk,
+                        version_key,
+                        evidence_by_version,
                     )
 
                     retrieved_evidence_ids.extend(matched_ids)
@@ -477,7 +485,8 @@ def main() -> None:
                             else None
                         ),
                         "matched_evidence_ids": matched_ids,
-                        "quote_only_evidence_ids": quote_only_ids,
+                        "metadata_verified_evidence_ids": metadata_verified_ids,
+                        "metadata_mismatch_evidence_ids": metadata_mismatch_ids,
                         "content": chunk.content,
                     })
 
@@ -543,10 +552,12 @@ def main() -> None:
                         "as_of_date": case["as_of_date"],
                         "answerable": case["answerable"],
                         "expected_answer": case.get("expected_answer"),
-                        "expected_version_keys": case[
-                            "expected_version_keys"
-                        ],
-                        "gold_evidence_ids": case["gold_evidence_ids"],
+                        "expected_version_keys": case.get(
+                            "expected_version_keys", []
+                        ),
+                        "gold_evidence_ids": case.get(
+                            "gold_evidence_ids", []
+                        ),
                         "stale_evidence_ids": case["stale_evidence_ids"],
                     },
                     "system": {
