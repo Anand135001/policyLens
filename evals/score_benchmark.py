@@ -173,67 +173,82 @@ def score_case(result: dict, top_k: int) -> dict:
         if relevant_chunk_ranks else 0.0
     )
 
-    # Expected answer matching.
+    # Detect retrieval-only benchmark runs.
+    retrieval_only = result.get("system", {}).get(
+        "retrieval_only", False
+    )
+
     answer = generation.get("answer") or ""
     expected_answer = case.get("expected_answer")
 
-    if case.get("answerable", True):
-        answer_match = (
-            normalize_text(
-                normalize_dates_for_comparison(expected_answer)
-            )
-            in normalize_text(
-                normalize_dates_for_comparison(answer)
-            )
-            if expected_answer else False
-        )
+    if retrieval_only:
+        # Generation metrics are not applicable.
+        answer_match = None
+        citation_ids = set()
+        cited_gold_evidence = None
+        invalid_citations = []
+
     else:
-        answer_normalized = normalize_text(answer)
-        abstention_phrases = [
-            "insufficient evidence",
-            "could not find sufficient evidence",
-            "cannot answer",
-            "unable to answer",
-        ]
-        answer_match = any(
-            phrase in answer_normalized
-            for phrase in abstention_phrases
-        )
+        # Expected answer matching.
+        if case.get("answerable", True):
+            answer_match = (
+                normalize_text(
+                    normalize_dates_for_comparison(expected_answer)
+                )
+                in normalize_text(
+                    normalize_dates_for_comparison(answer)
+                )
+                if expected_answer else False
+            )
+        else:
+            answer_normalized = normalize_text(answer)
 
-    # Identify citations and connect [S1] to retrieved chunk rank 1.
-    citation_groups = re.findall(r"\[([^\]]+)\]", answer)
+            abstention_phrases = [
+                "insufficient evidence",
+                "could not find sufficient evidence",
+                "cannot answer",
+                "unable to answer",
+            ]
 
-    citation_ids = {
-        citation_id
-        for group in citation_groups
-        for citation_id in re.findall(r"\bS\d+\b", group)
-    }
+            answer_match = any(
+                phrase in answer_normalized
+                for phrase in abstention_phrases
+            )
 
-    cited_gold_evidence = False
-    invalid_citations = []
+        # Identify citations and connect [S1] to retrieved chunk rank 1.
+        citation_groups = re.findall(r"\[([^\]]+)\]", answer)
 
-    for citation_id in citation_ids:
-        rank = int(citation_id[1:])
+        citation_ids = {
+            citation_id
+            for group in citation_groups
+            for citation_id in re.findall(r"\bS\d+\b", group)
+        }
 
-        if rank < 1 or rank > len(chunks):
-            invalid_citations.append(citation_id)
-            continue
+        cited_gold_evidence = False
+        invalid_citations = []
 
-        cited_chunk = next(
-            (chunk for chunk in chunks if chunk["rank"] == rank),
-            None,
-        )
+        for citation_id in citation_ids:
+            rank = int(citation_id[1:])
 
-        if cited_chunk is None:
-            invalid_citations.append(citation_id)
-            continue
+            if rank < 1 or rank > len(chunks):
+                invalid_citations.append(citation_id)
+                continue
 
-        cited_matches = set(
-            cited_chunk.get("matched_evidence_ids", [])
-        )
+            cited_chunk = next(
+                (chunk for chunk in chunks if chunk["rank"] == rank),
+                None,
+            )
 
-        if cited_matches & gold_ids:
-            cited_gold_evidence = True
+            if cited_chunk is None:
+                invalid_citations.append(citation_id)
+                continue
+
+            cited_matches = set(
+                cited_chunk.get("matched_evidence_ids", [])
+            )
+
+            if cited_matches & gold_ids:
+                cited_gold_evidence = True
 
     stale_found = bool(retrieved_stale_ids)
     future_found = bool(future_chunk_ranks)
@@ -251,10 +266,14 @@ def score_case(result: dict, top_k: int) -> dict:
         "stale_chunk_ranks": stale_chunk_ranks,
         "future_chunk_ranks": future_chunk_ranks,
         "gold_evidence_citation_covered": cited_gold_evidence,
-        "citation_count": len(citation_ids),
+        "citation_count": (None if retrieval_only else len(citation_ids)),
         "invalid_citations": invalid_citations,
         "retrieval_ms": result["timing_ms"]["retrieval"],
         "generation_ms": result["timing_ms"]["generation"],
+        "generation_succeeded": (
+            None if retrieval_only
+            else generation.get("status") == "generated"
+        ),
         "total_ms": result["timing_ms"]["total"],
     }
 
@@ -303,6 +322,10 @@ def main():
             if item[field] is not None
         ])
 
+    retrieval_only = results[0].get("system", {}).get(
+        "retrieval_only", False
+    )
+
     summary = {
         "run_id": results[0].get("run_id"),
         "system": results[0].get("system", {}).get(
@@ -333,6 +356,8 @@ def main():
         "average_total_ms": rate("total_ms"),
         "abstention_accuracy": None,
         "cases": scored_cases,
+        "retrieval_only": retrieval_only,
+        "generation_success_rate": rate("generation_succeeded"),
     }
 
     output_path = input_path.with_name(
@@ -344,6 +369,12 @@ def main():
         encoding="utf-8",
     )
 
+    def format_percentage(value):
+        return f"{value:.2%}" if value is not None else "N/A"
+    
+    def format_ms(value):
+        return f"{value:.2f} ms" if value is not None else "N/A"
+
     print("\n========== POLICYLENS EVALUATION ==========")
     print(f"Cases: {summary['case_count']}")
     print(f"Recall@{args.top_k}: {summary['recall_at_k']:.2%}")
@@ -351,32 +382,29 @@ def main():
     print(f"MRR: {summary['mrr']:.2f}")
     print(
         "Expected answer accuracy: "
-        f"{summary['expected_answer_accuracy']:.2%}"
+        + format_percentage(summary["expected_answer_accuracy"])
     )
     print(
-        "Stale evidence case rate: "
-        f"{summary['stale_evidence_case_rate']:.2%}"
-    )
-    print(
-        "Future revision leakage: "
-        f"{summary['future_revision_leakage_rate']:.2%}"
-    )
-    print(
-        "Any temporal violation: "
-        f"{summary['temporal_violation_case_rate']:.2%}"
+        "Generation success rate: "
+        + format_percentage(summary["generation_success_rate"])
     )
     print(
         "Gold evidence citation coverage: "
-        f"{summary['gold_evidence_citation_coverage']:.2%}"
+        + format_percentage(summary["gold_evidence_citation_coverage"])
     )
     print(
         "Average retrieval time: "
-        f"{summary['average_retrieval_ms']:.2f} ms"
+        + format_ms(summary["average_retrieval_ms"])
     )
     print(
         "Average generation time: "
-        f"{summary['average_generation_ms']:.2f} ms"
+        + format_ms(summary["average_generation_ms"])
     )
+    print(
+        "Average total time: "
+        + format_ms(summary["average_total_ms"])
+    )
+
     print("Abstention accuracy: N/A (no unanswerable cases)")
     print("===========================================")
     print(f"\nDetailed scores saved to: {output_path}")

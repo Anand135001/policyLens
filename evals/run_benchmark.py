@@ -342,10 +342,12 @@ def main() -> None:
         settings = get_settings()
 
         print("\n========== POLICYLENS BENCHMARK ==========")
-        print(
-            f"System: {args.retriever.title()} retrieval "
-            "+ grounded generation"
+        mode_label = (
+            "retrieval-only"
+            if args.retrieval_only
+            else "retrieval + grounded generation"
         )
+        print(f"System: {args.retriever.title()} {mode_label}")
         print(f"Cases: {len(cases)}")
         print(f"Top K: {args.top_k}")
         print(
@@ -578,7 +580,11 @@ def main() -> None:
                     },
                     "timing_ms": {
                         "retrieval": round(retrieval_ms, 2),
-                        "generation": round(generation_ms, 2),
+                        "generation": (
+                            round(generation_ms, 2)
+                            if generation_ms is not None
+                            else None
+                        ),
                         "total": round(total_ms, 2),
                     },
                 }
