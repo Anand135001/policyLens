@@ -28,6 +28,7 @@ from app.services.answer import (
 )
 from app.services.retrieval import retrieve_chunks
 from app.services.keyword_retrieval import retrieve_keyword_chunks
+from app.services.keyword_phrase_retrieval import retrieve_keyword_phrase_chunks
 from app.services.hybrid_retrieval import retrieve_hybrid_chunks
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -312,7 +313,12 @@ def main() -> None:
     )
     parser.add_argument(
         "--retriever",
-        choices=["vector", "keyword", "hybrid"],
+        choices=[
+            "vector",
+            "keyword",
+            "keyword_phrase",
+            "hybrid",
+            ],
         default="vector",
         help="Retrieval strategy to benchmark.",
     )
@@ -377,6 +383,7 @@ def main() -> None:
             retrieval_functions = {
                 "vector": retrieve_chunks,
                 "keyword": retrieve_keyword_chunks,
+                "keyword_phrase": retrieve_keyword_phrase_chunks,
                 "hybrid": retrieve_hybrid_chunks,
             }
             
@@ -477,6 +484,16 @@ def main() -> None:
                         "retrieval_score": (
                             round(retrieval_score, 6)
                             if retrieval_score is not None
+                            else None
+                        ),
+                        "keyword_score": (
+                            round(item["keyword_score"], 6)
+                            if item.get("keyword_score") is not None
+                            else None
+                        ),
+                        "phrase_score": (
+                            round(item["phrase_score"], 6)
+                            if item.get("phrase_score") is not None
                             else None
                         ),
                         "cosine_distance": (
