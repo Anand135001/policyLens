@@ -1,7 +1,7 @@
 import re
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, literal
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentChunk, DocumentVersion
@@ -25,21 +25,24 @@ NUMBER_NORMALIZATION = {
 
 def build_phrase_pairs(query: str) -> list[str]:
     """
-    Extract adjacent meaningful word pairs from a question.
+    Extract adjacent meaningful word pairs.
+
+    Preserve possessive forms for PostgreSQL positional matching,
+    while also generating a normalized alternative.
 
     Examples:
-        farmer's family -> farmer family
+        farmer's family -> farmer's family, farmer family
         four-month period -> 4 month, month period
     """
 
-    # Remove possessive suffixes before tokenization.
-    query = re.sub(
-        r"(?i)(?<=\w)[’']s\b",
-        "",
-        query,
-    )
+    # Normalize curly apostrophes.
+    query = query.replace("’", "'")
 
-    tokens = re.findall(r"[a-zA-Z0-9]+", query.lower())
+    # Preserve possessive suffixes during tokenization.
+    tokens = re.findall(
+        r"[a-zA-Z0-9]+(?:'s)?",
+        query.lower(),
+    )
 
     tokens = [
         NUMBER_NORMALIZATION.get(token, token)
@@ -59,10 +62,17 @@ def build_phrase_pairs(query: str) -> list[str]:
         if len(right) < 3 and not right.isdigit():
             continue
 
-        phrase = f"{left} {right}"
+        # Preserve the original phrase.
+        candidates = [f"{left} {right}"]
 
-        if phrase not in phrases:
-            phrases.append(phrase)
+        # Also generate a normalized alternative for possessives.
+        if left.endswith("'s"):
+            normalized_left = left[:-2]
+            candidates.append(f"{normalized_left} {right}")
+
+        for phrase in candidates:
+            if phrase not in phrases:
+                phrases.append(phrase)
 
     return phrases
 
@@ -126,7 +136,9 @@ def retrieve_keyword_phrase_chunks(
 
     # Additional relevance from adjacent query phrases.
     phrase_queries = build_phrase_pairs(query)
-
+    
+    phrase_score_columns = []
+    
     if phrase_queries:
         phrase_scores = [
             func.ts_rank_cd(
@@ -140,9 +152,14 @@ def retrieve_keyword_phrase_chunks(
         ]
 
         phrase_rank = sum(phrase_scores)
+        
+        phrase_score_columns = [
+            score.label(f"phrase_component_{index}")
+            for index, score in enumerate(phrase_scores)
+        ]
 
     else:
-        phrase_rank = 0.0
+        phrase_rank = literal(0.0)
 
     # Combine both ranking signals.
     combined_rank = (
@@ -157,6 +174,7 @@ def retrieve_keyword_phrase_chunks(
             combined_rank,
             keyword_rank.label("keyword_score"),
             phrase_rank.label("phrase_score"),
+            *phrase_score_columns,
         )
         .join(
             DocumentVersion,
@@ -197,22 +215,35 @@ def retrieve_keyword_phrase_chunks(
 
     rows = db.execute(statement).all()
 
-    return [
-        {
-            "chunk": chunk,
-            "document": document,
-            "version": version,
-            "score": float(score),
-            "keyword_score": float(base_score),
-            "phrase_score": float(phrase_score),
-            "distance": None,
-        }
-        for (
+    results = []
+
+    for row in rows:
+        (
             chunk,
             document,
             version,
             score,
             base_score,
             phrase_score,
-        ) in rows
-    ]
+            *individual_phrase_scores,
+        ) = row
+    
+        results.append({
+            "chunk": chunk,
+            "document": document,
+            "version": version,
+            "score": float(score),
+            "keyword_score": float(base_score),
+            "phrase_score": float(phrase_score),
+            "phrase_score_breakdown": {
+                phrase: float(component_score)
+                for phrase, component_score in zip(
+                    phrase_queries,
+                    individual_phrase_scores,
+                )
+            },
+    
+            "distance": None,
+        })
+    
+    return results

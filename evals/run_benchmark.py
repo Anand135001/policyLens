@@ -496,6 +496,12 @@ def main() -> None:
                             if item.get("phrase_score") is not None
                             else None
                         ),
+                        "phrase_score_breakdown": {
+                            phrase: round(float(score), 6)
+                            for phrase, score in item.get(
+                                "phrase_score_breakdown", {}
+                            ).items()
+                        },
                         "cosine_distance": (
                             round(item["distance"], 6)
                             if item.get("distance") is not None
