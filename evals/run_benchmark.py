@@ -24,7 +24,7 @@ from app.db.session import SessionLocal
 from app.models import Document, DocumentVersion
 from app.services.answer import (
     GenerationProviderError,
-    generate_grounded_answer,
+    generate_grounded_answer_result,
 )
 from app.services.retrieval import retrieve_chunks
 from app.services.keyword_retrieval import retrieve_keyword_chunks
@@ -516,6 +516,9 @@ def main() -> None:
                 # 5. Generate an answer, unless this is a retrieval-only run.
                 generation_ms = None if args.retrieval_only else 0.0
                 generation_error = None
+                generation_provider = None
+                generation_model = None
+                generation_finish_reason = None
                 
                 if args.retrieval_only:
                     answer = None
@@ -540,10 +543,16 @@ def main() -> None:
                     generation_start = time.perf_counter()
                 
                     try:
-                        answer = generate_grounded_answer(
+                        generation_result = generate_grounded_answer_result(
                             question=generation_question,
                             sources=sources,
                         )
+                        
+                        answer = generation_result.text
+                        generation_provider = generation_result.provider
+                        generation_model = generation_result.model
+                        generation_finish_reason = generation_result.finish_reason
+                        
                         answer_status = "generated"
                 
                     except GenerationProviderError as exc:
@@ -610,6 +619,9 @@ def main() -> None:
                     "generation": {
                         "status": answer_status,
                         "answer": answer,
+                        "provider": generation_provider,
+                        "model": generation_model,
+                        "finish_reason": generation_finish_reason,
                         "error": generation_error,
                     },
                     "timing_ms": {

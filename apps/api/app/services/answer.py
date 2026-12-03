@@ -27,6 +27,7 @@ class GeneratedText:
     text: str
     provider: str
     finish_reason: str | None = None
+    model: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -104,6 +105,7 @@ def _generate_with_gemini(
         text=response.text.strip(),
         provider="gemini",
         finish_reason=finish_reason,
+        model=settings.generation_model,
     )
 
 
@@ -164,6 +166,7 @@ def _generate_with_openrouter(
         text=content.strip(),
         provider="openrouter",
         finish_reason=finish_reason,
+        model=settings.openrouter_model
     )
 
 
@@ -234,10 +237,10 @@ def _generate_text(
     )
 
 
-def generate_grounded_answer(
+def generate_grounded_answer_result(
     question: str,
     sources: list[dict],
-) -> str:
+) -> GeneratedText:
 
     context = "\n\n".join(
         f"""
@@ -269,7 +272,7 @@ def generate_grounded_answer(
         Write a clear, direct answer.
     """
 
-    result = _generate_text(
+    return _generate_text(
         system_instruction=system_instruction,
         user_content=f"""
             Question:
@@ -281,7 +284,17 @@ def generate_grounded_answer(
         max_output_tokens=1200,
     )
 
-    return result.text
+
+def generate_grounded_answer(
+    question: str,
+    sources: list[dict],
+) -> str:
+    """Return only the answer text for existing API consumers."""
+
+    return generate_grounded_answer_result(
+        question=question,
+        sources=sources,
+    ).text
 
 
 def generate_version_comparison(
