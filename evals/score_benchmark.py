@@ -227,7 +227,7 @@ def score_case(result: dict, top_k: int) -> dict:
             ]
 
             explicit_abstention = any(
-                phrase in answer_normalized
+                normalize_text(phrase) in answer_normalized
                 for phrase in abstention_phrases
             )
 
