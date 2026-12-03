@@ -185,17 +185,19 @@ def score_case(result: dict, top_k: int) -> dict:
 
     answer = generation.get("answer") or ""
     expected_answer = case.get("expected_answer")
+    answerable = case.get("answerable", True)
+    generation_status = generation.get("status", "unknown")
 
     if retrieval_only:
-        # Generation metrics are not applicable.
         answer_match = None
+        abstention_correct = None
         citation_ids = set()
         cited_gold_evidence = None
         invalid_citations = []
 
     else:
-        # Expected answer matching.
-        if case.get("answerable", True):
+        # Answer accuracy applies only to answerable questions.
+        if answerable:
             answer_match = (
                 normalize_text(
                     normalize_dates_for_comparison(expected_answer)
@@ -205,20 +207,73 @@ def score_case(result: dict, top_k: int) -> dict:
                 )
                 if expected_answer else False
             )
+
+            abstention_correct = None
+
+        # Abstention accuracy applies only to unanswerable questions.
         else:
+            answer_match = None
+
             answer_normalized = normalize_text(answer)
 
             abstention_phrases = [
                 "insufficient evidence",
                 "could not find sufficient evidence",
+                "couldn't find sufficient evidence",
                 "cannot answer",
+                "can't answer",
                 "unable to answer",
+                "not enough information",
             ]
 
-            answer_match = any(
+            explicit_abstention = any(
                 phrase in answer_normalized
                 for phrase in abstention_phrases
             )
+
+            abstention_correct = (
+                generation_status == "abstained_no_retrieved_chunks"
+                or (
+                    generation_status == "generated"
+                    and explicit_abstention
+                )
+            )
+
+        # Parse citations such as [S1] and [S1, S2].
+        citation_groups = re.findall(r"\[([^\]]+)\]", answer)
+
+        citation_ids = {
+            citation_id
+            for group in citation_groups
+            for citation_id in re.findall(r"\bS\d+\b", group)
+        }
+
+        # Citation coverage is evaluated only for answerable cases.
+        cited_gold_evidence = False if answerable else None
+        invalid_citations = []
+
+        for citation_id in citation_ids:
+            rank = int(citation_id[1:])
+
+            if rank < 1 or rank > len(chunks):
+                invalid_citations.append(citation_id)
+                continue
+
+            cited_chunk = next(
+                (chunk for chunk in chunks if chunk["rank"] == rank),
+                None,
+            )
+
+            if cited_chunk is None:
+                invalid_citations.append(citation_id)
+                continue
+
+            cited_matches = set(
+                cited_chunk.get("matched_evidence_ids", [])
+            )
+
+            if cited_matches & gold_ids:
+                cited_gold_evidence = True
 
         # Identify citations and connect [S1] to retrieved chunk rank 1.
         citation_groups = re.findall(r"\[([^\]]+)\]", answer)
@@ -265,6 +320,7 @@ def score_case(result: dict, top_k: int) -> dict:
         "precision_at_k": precision,
         "mrr": mrr,
         "expected_answer_match": answer_match,
+        "abstention_correct": abstention_correct,
         "stale_evidence_found": stale_found,
         "future_revision_found": future_found,
         "temporal_violation": stale_found or future_found,
@@ -359,7 +415,15 @@ def main():
         "average_retrieval_ms": rate("retrieval_ms"),
         "average_generation_ms": rate("generation_ms"),
         "average_total_ms": rate("total_ms"),
-        "abstention_accuracy": None,
+        "abstention_accuracy": rate("abstention_correct"),
+        "answerable_case_count": sum(
+            1 for result in results
+            if result["case"].get("answerable", True)
+        ),
+        "unanswerable_case_count": sum(
+            1 for result in results
+            if not result["case"].get("answerable", True)
+        ),
         "cases": scored_cases,
         "retrieval_only": retrieval_only,
         "generation_success_rate": rate("generation_succeeded"),
@@ -410,7 +474,12 @@ def main():
         + format_ms(summary["average_total_ms"])
     )
 
-    print("Abstention accuracy: N/A (no unanswerable cases)")
+    print(
+        "Abstention accuracy: "
+        + format_percentage(summary["abstention_accuracy"])
+    )
+    print(f"Answerable cases: {summary['answerable_case_count']}")
+    print(f"Unanswerable cases: {summary['unanswerable_case_count']}")
     print("===========================================")
     print(f"\nDetailed scores saved to: {output_path}")
 
