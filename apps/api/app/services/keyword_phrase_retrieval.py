@@ -62,13 +62,22 @@ def build_phrase_pairs(query: str) -> list[str]:
         if len(right) < 3 and not right.isdigit():
             continue
 
-        # Preserve the original phrase.
-        candidates = [f"{left} {right}"]
+        # Generate a normalized phrase by removing possessive suffixes.
+        normalized_left = (
+            left[:-2] if left.endswith("'s") else left
+        )
+        normalized_right = (
+            right[:-2] if right.endswith("'s") else right
+        )
 
-        # Also generate a normalized alternative for possessives.
+        candidates = []
+        
+        # Preserve the original possessive phrase when it starts the pair.
         if left.endswith("'s"):
-            normalized_left = left[:-2]
-            candidates.append(f"{normalized_left} {right}")
+            candidates.append(f"{left} {normalized_right}")
+        
+        # Also retain the normalized alternative.
+        candidates.append(f"{normalized_left} {normalized_right}")
 
         for phrase in candidates:
             if phrase not in phrases:
