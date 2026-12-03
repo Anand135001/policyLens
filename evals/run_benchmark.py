@@ -8,6 +8,7 @@ import unicodedata
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
+from dataclasses import asdict
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -25,11 +26,20 @@ from app.models import Document, DocumentVersion
 from app.services.answer import (
     GenerationProviderError,
     generate_grounded_answer_result,
+    ProviderAttempt,
 )
 from app.services.retrieval import retrieve_chunks
 from app.services.keyword_retrieval import retrieve_keyword_chunks
 from app.services.keyword_phrase_retrieval import retrieve_keyword_phrase_chunks
 from app.services.hybrid_retrieval import retrieve_hybrid_chunks
+
+
+def serialize_provider_attempts(
+    attempts: tuple[ProviderAttempt, ...],
+) -> list[dict]:
+    """Convert provider attempts into JSON-compatible dictionaries."""
+    return [asdict(attempt) for attempt in attempts]
+
 
 def load_jsonl(path: Path) -> list[dict]:
     """Load a JSONL file: one JSON object per line."""
@@ -322,11 +332,20 @@ def main() -> None:
         default="vector",
         help="Retrieval strategy to benchmark.",
     )
+    parser.add_argument(
+        "--limit-cases",
+        type=int,
+        default=None,
+        help="Run only the first N benchmark cases (default: all cases).",
+    )
 
     args = parser.parse_args()
 
     if args.top_k < 1:
         raise ValueError("--top-k must be at least 1")
+
+    if args.limit_cases is not None and args.limit_cases < 1:
+        raise ValueError("--limit-cases must be at least 1")
 
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -341,6 +360,11 @@ def main() -> None:
         evidence = load_jsonl(DATASET_DIR / "evidence.jsonl")
         cases = load_jsonl(DATASET_DIR / "cases.jsonl")
 
+        if args.limit_cases is not None:
+            cases = cases[:args.limit_cases]
+        
+        print(f"Benchmark cases selected: {len(cases)}")
+        
         # 2. Map dataset versions to their uploaded database versions.
         (
             version_by_id,
@@ -519,6 +543,7 @@ def main() -> None:
                 generation_provider = None
                 generation_model = None
                 generation_finish_reason = None
+                provider_attempts = []
                 
                 if args.retrieval_only:
                     answer = None
@@ -552,13 +577,19 @@ def main() -> None:
                         generation_provider = generation_result.provider
                         generation_model = generation_result.model
                         generation_finish_reason = generation_result.finish_reason
-                        
+                        provider_attempts = serialize_provider_attempts(
+                            generation_result.provider_attempts
+                        )
+
                         answer_status = "generated"
                 
                     except GenerationProviderError as exc:
                         answer = None
                         answer_status = "generation_failed"
                         generation_error = str(exc)
+                        provider_attempts = serialize_provider_attempts(
+                            exc.provider_attempts
+                        )
                         print(f"  Generation failed: {generation_error}")
                 
                     finally:
@@ -622,6 +653,7 @@ def main() -> None:
                         "provider": generation_provider,
                         "model": generation_model,
                         "finish_reason": generation_finish_reason,
+                        "provider_attempts": provider_attempts,
                         "error": generation_error,
                     },
                     "timing_ms": {

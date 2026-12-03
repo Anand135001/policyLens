@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import httpx
@@ -15,11 +15,13 @@ settings = get_settings()
 TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
-class GenerationProviderError(RuntimeError):
-    """Raised when no configured generation provider can complete a request."""
-
-class GenerationOutputTruncatedError(RuntimeError):
-    """Raised when a model stops before completing its response."""
+@dataclass(frozen=True)
+class ProviderAttempt:
+    provider: str
+    model: str | None
+    status: str
+    error_type: str | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,24 @@ class GeneratedText:
     provider: str
     finish_reason: str | None = None
     model: str | None = None
+    provider_attempts: tuple[ProviderAttempt, ...] = ()
+
+
+class GenerationProviderError(RuntimeError):
+    """Raised when no configured generation provider can complete a request."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider_attempts: tuple[ProviderAttempt, ...] = (),
+    ):
+        super().__init__(message)
+        self.provider_attempts = provider_attempts
+
+
+class GenerationOutputTruncatedError(RuntimeError):
+    """Raised when a model stops before completing its response."""
 
 
 @lru_cache(maxsize=1)
@@ -177,9 +197,11 @@ def _generate_text(
 ) -> GeneratedText:
     """
     Try Gemini first.
-    Use OpenRouter only when Gemini is temporarily unavailable,
+    Use OpenRouter when Gemini is temporarily unavailable,
     or when Gemini is not configured.
     """
+
+    attempts: list[ProviderAttempt] = []
     gemini_error = None
 
     if settings.gemini_api_key is not None:
@@ -189,23 +211,64 @@ def _generate_text(
                 user_content,
                 max_output_tokens,
             )
-            logger.info("Generation completed using Gemini.")
-            return result
 
-        except GenerationProviderError:
-            raise
+            attempts.append(
+                ProviderAttempt(
+                    provider="gemini",
+                    model=settings.generation_model,
+                    status="success",
+                )
+            )
+
+            logger.info("Generation completed using Gemini.")
+
+            return replace(
+                result,
+                provider_attempts=tuple(attempts),
+            )
+
+        except GenerationProviderError as exc:
+            attempts.append(
+                ProviderAttempt(
+                    provider="gemini",
+                    model=settings.generation_model,
+                    status="failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                )
+            )
+
+            raise GenerationProviderError(
+                str(exc),
+                provider_attempts=tuple(attempts),
+            ) from exc
 
         except Exception as exc:
+            attempts.append(
+                ProviderAttempt(
+                    provider="gemini",
+                    model=settings.generation_model,
+                    status="failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                )
+            )
+
             if not _is_transient_gemini_error(exc):
-                logger.exception("Gemini failed with a non-transient error.")
+                logger.exception(
+                    "Gemini failed with a non-transient error."
+                )
+
                 raise GenerationProviderError(
-                    "Gemini generation failed. Check its API configuration."
+                    "Gemini generation failed. Check its API configuration.",
+                    provider_attempts=tuple(attempts),
                 ) from exc
 
             gemini_error = exc
+
             logger.warning(
-                "Gemini is temporarily unavailable. Trying OpenRouter. "
-                "Error type: %s",
+                "Gemini is temporarily unavailable. "
+                "Trying OpenRouter. Error type: %s",
                 type(exc).__name__,
             )
 
@@ -216,19 +279,45 @@ def _generate_text(
                 user_content,
                 max_output_tokens,
             )
+
+            attempts.append(
+                ProviderAttempt(
+                    provider="openrouter",
+                    model=settings.openrouter_model,
+                    status="success",
+                )
+            )
+
             logger.info("Generation completed using OpenRouter.")
-            return result
+
+            return replace(
+                result,
+                provider_attempts=tuple(attempts),
+            )
 
         except Exception as exc:
+            attempts.append(
+                ProviderAttempt(
+                    provider="openrouter",
+                    model=settings.openrouter_model,
+                    status="failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                )
+            )
+
             logger.exception("OpenRouter generation failed.")
+
             raise GenerationProviderError(
                 "Generation failed: the configured providers could not "
-                "complete the request."
+                "complete the request.",
+                provider_attempts=tuple(attempts),
             ) from exc
 
     if gemini_error is not None:
         raise GenerationProviderError(
-            "Gemini is temporarily unavailable and OpenRouter is not configured."
+            "Gemini is temporarily unavailable and OpenRouter is not configured.",
+            provider_attempts=tuple(attempts),
         ) from gemini_error
 
     raise GenerationProviderError(
