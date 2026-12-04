@@ -1,4 +1,3 @@
-
 import argparse
 import json
 import re
@@ -16,6 +15,8 @@ API_DIR = PROJECT_ROOT / "apps" / "api"
 DATASET_DIR = PROJECT_ROOT / "evals" / "datasets" / "reliability_v1"
 RUNS_DIR = PROJECT_ROOT / "evals" / "runs"
 
+# Make both project packages importable when running this file directly.
+sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(API_DIR))
 
 from sqlalchemy import select
@@ -23,15 +24,10 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.models import Document, DocumentVersion
-from app.services.answer import (
-    GenerationProviderError,
-    generate_grounded_answer_result,
-    ProviderAttempt,
-)
-from app.services.retrieval import retrieve_chunks
-from app.services.keyword_retrieval import retrieve_keyword_chunks
-from app.services.keyword_phrase_retrieval import retrieve_keyword_phrase_chunks
-from app.services.hybrid_retrieval import retrieve_hybrid_chunks
+from app.services.answer import ProviderAttempt
+
+from evals.adapters.policylens import PolicyLensAdapter
+from evals.schemas.rag import RAGRequest
 
 
 def serialize_provider_attempts(
@@ -374,8 +370,33 @@ def main() -> None:
         evidence_by_version = defaultdict(list)
         for item in evidence:
             evidence_by_version[item["version_key"]].append(item)
-
+        
         settings = get_settings()
+
+        benchmark_version_ids = [
+            version.id for version in version_by_id.values()
+        ]
+        
+        def resolve_versions(as_of_date: date) -> list:
+            return get_as_of_version_ids(
+                {"as_of_date": as_of_date.isoformat()},
+                version_by_id,
+                version_metadata_by_key,
+            )
+        
+        adapter = PolicyLensAdapter(
+            db=db,
+            retriever=args.retriever,
+            top_k=args.top_k,
+            version_ids=(
+                None if args.temporal_filter else benchmark_version_ids
+            ),
+            version_resolver=(
+                resolve_versions if args.temporal_filter else None
+            ),
+            temporal_filter=args.temporal_filter,
+            retrieval_only=args.retrieval_only,
+        )
 
         print("\n========== POLICYLENS BENCHMARK ==========")
         mode_label = (
@@ -398,20 +419,6 @@ def main() -> None:
 
         with output_path.open("w", encoding="utf-8") as output:
 
-            benchmark_version_ids = [
-                version.id for version in version_by_id.values()
-            ]
-           
-            # Select retrieval strategy.
-            retrieval_functions = {
-                "vector": retrieve_chunks,
-                "keyword": retrieve_keyword_chunks,
-                "keyword_phrase": retrieve_keyword_phrase_chunks,
-                "hybrid": retrieve_hybrid_chunks,
-            }
-            
-            retrieval_function = retrieval_functions[args.retriever]
-                    
             for case_number, case in enumerate(cases, start=1):
                 case_id = case["case_id"]
                 question = case["question"]
@@ -423,47 +430,38 @@ def main() -> None:
 
                 total_start = time.perf_counter()
 
-                # 3. Retrieve across all indexed versions.
-                retrieval_start = time.perf_counter()
-
-                if args.temporal_filter:
-                    case_version_ids = get_as_of_version_ids(
-                        case,
-                        version_by_id,
-                        version_metadata_by_key,
+                # 3. Execute the query through the adapter.
+                response = adapter.query(
+                    RAGRequest(
+                        case_id=case_id,
+                        question=question,
+                        as_of_date=date.fromisoformat(case["as_of_date"]),
                     )
-                else:
-                    case_version_ids = benchmark_version_ids
-
-                retrieved = retrieval_function(
-                    db=db,
-                    query=question,
-                    version_ids=case_version_ids,
-                    limit=args.top_k,
                 )
 
-                retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+                response_timing = response.metadata.get("timing_ms", {})
+                retrieval_ms = response_timing.get("retrieval", 0.0)
+                generation_ms = response_timing.get("generation")
 
-                # 4. Prepare source context and record retrieved chunks.
-                sources = []
+                # 4. Evaluate standardized retrieved contexts.
                 retrieved_chunks = []
                 retrieved_evidence_ids = []
 
-                for index, item in enumerate(retrieved, start=1):
-                    chunk = item["chunk"]
-                    document = item["document"]
-                    version = item["version"]
+                for context in response.retrieved_contexts:
+                    db_version_id = context.version_id
 
-                    db_version_id = str(version.id)
-                    version_key = version_key_by_db_id.get(
-                        db_version_id
+                    version_key = (
+                        version_key_by_db_id.get(db_version_id)
+                        if db_version_id
+                        else None
                     )
 
-                    (   matched_ids,
+                    (
+                        matched_ids,
                         metadata_verified_ids,
                         metadata_mismatch_ids,
                     ) = match_chunk_to_evidence(
-                        chunk,
+                        context,
                         version_key,
                         evidence_by_version,
                     )
@@ -476,125 +474,98 @@ def main() -> None:
                             version_key
                         ]["revision_date"]
 
-                    label = version.version_label or "Unknown version"
-                    if revision_date:
-                        label += f" (revision date: {revision_date})"
+                    section_path = (
+                        context.metadata.get("section_path") or []
+                    )
 
-                    sources.append({
-                        "source_id": f"S{index}",
-                        "document_title": document.title,
-                        "version_label": label,
-                        "pages": chunk.page_numbers,
-                        "section": chunk.section_path,
-                        "content": chunk.content,
-                    })
+                    distance = context.metadata.get("distance")
+                    keyword_score = context.metadata.get("keyword_score")
+                    phrase_score = context.metadata.get("phrase_score")
 
-                    retrieval_score = item.get("score")
-                    
-                    if retrieval_score is None and item.get("distance") is not None:
-                        retrieval_score = 1.0 - item["distance"]
+                    phrase_breakdown = (
+                        context.metadata.get("phrase_score_breakdown") or {}
+                    )
+
+                    retrieval_score = context.score
 
                     retrieved_chunks.append({
-                        "rank": index,
-                        "chunk_id": str(chunk.id),
-                        "document_title": document.title,
+                        "rank": context.rank,
+                        "chunk_id": context.context_id,
+                        "document_title": context.source_name,
                         "database_version_id": db_version_id,
                         "version_key": version_key,
-                        "version_label": version.version_label,
+                        "version_label": context.version_label,
                         "revision_date": revision_date,
-                        "pages": chunk.page_numbers,
-                        "section": chunk.section_path,
+                        "pages": context.page_numbers,
+                        "section": section_path,
                         "retrieval_score": (
                             round(retrieval_score, 6)
                             if retrieval_score is not None
                             else None
                         ),
                         "keyword_score": (
-                            round(item["keyword_score"], 6)
-                            if item.get("keyword_score") is not None
+                            round(keyword_score, 6)
+                            if keyword_score is not None
                             else None
                         ),
                         "phrase_score": (
-                            round(item["phrase_score"], 6)
-                            if item.get("phrase_score") is not None
+                            round(phrase_score, 6)
+                            if phrase_score is not None
                             else None
                         ),
                         "phrase_score_breakdown": {
                             phrase: round(float(score), 6)
-                            for phrase, score in item.get(
-                                "phrase_score_breakdown", {}
-                            ).items()
+                            for phrase, score in phrase_breakdown.items()
                         },
                         "cosine_distance": (
-                            round(item["distance"], 6)
-                            if item.get("distance") is not None
+                            round(distance, 6)
+                            if distance is not None
                             else None
                         ),
                         "matched_evidence_ids": matched_ids,
-                        "metadata_verified_evidence_ids": metadata_verified_ids,
-                        "metadata_mismatch_evidence_ids": metadata_mismatch_ids,
-                        "content": chunk.content,
+                        "metadata_verified_evidence_ids": (
+                            metadata_verified_ids
+                        ),
+                        "metadata_mismatch_evidence_ids": (
+                            metadata_mismatch_ids
+                        ),
+                        "content": context.text,
                     })
 
-                # 5. Generate an answer, unless this is a retrieval-only run.
-                generation_ms = None if args.retrieval_only else 0.0
-                generation_error = None
-                generation_provider = None
-                generation_model = None
-                generation_finish_reason = None
-                provider_attempts = []
-                
-                if args.retrieval_only:
-                    answer = None
-                    answer_status = "skipped_retrieval_only"
-                
-                elif not sources:
-                    answer = (
-                        "I couldn't find sufficient evidence in the "
-                        "uploaded documents to answer this question."
-                    )
-                    answer_status = "abstained_no_retrieved_chunks"
-                
-                else:
-                    generation_question = (
-                        f"Answer this question as of "
-                        f"{case['as_of_date']}. Use the supplied "
-                        f"version revision dates when deciding which "
-                        f"evidence is applicable.\n\n"
-                        f"Question: {question}"
-                    )
-                
-                    generation_start = time.perf_counter()
-                
-                    try:
-                        generation_result = generate_grounded_answer_result(
-                            question=generation_question,
-                            sources=sources,
-                        )
-                        
-                        answer = generation_result.text
-                        generation_provider = generation_result.provider
-                        generation_model = generation_result.model
-                        generation_finish_reason = generation_result.finish_reason
-                        provider_attempts = serialize_provider_attempts(
-                            generation_result.provider_attempts
-                        )
+                # 5. Extract generation information from the adapter.
+                answer_status = response.metadata["generation_status"]
 
-                        answer_status = "generated"
-                
-                    except GenerationProviderError as exc:
-                        answer = None
-                        answer_status = "generation_failed"
-                        generation_error = str(exc)
-                        provider_attempts = serialize_provider_attempts(
-                            exc.provider_attempts
-                        )
-                        print(f"  Generation failed: {generation_error}")
-                
-                    finally:
-                        generation_ms = (
-                            time.perf_counter() - generation_start
-                        ) * 1000
+                answer = (
+                    None
+                    if answer_status in {
+                        "skipped_retrieval_only",
+                        "generation_failed",
+                    }
+                    else response.answer
+                )
+
+                generation_provider = response.metadata.get("provider")
+                generation_model = response.metadata.get("model")
+                generation_finish_reason = response.metadata.get(
+                    "finish_reason"
+                )
+                provider_attempts = response.metadata.get(
+                    "provider_attempts", []
+                )
+                generation_error = response.metadata.get("error")
+
+                # Preserve the previous benchmark's timing convention:
+                # abstaining without retrieved evidence takes 0 ms of generation.
+                if (
+                    generation_ms is None
+                    and not args.retrieval_only
+                    and answer_status == "abstained_no_retrieved_chunks"
+                ):
+                    generation_ms = 0.0
+
+                if generation_error:
+                    print(f"  Generation failed: {generation_error}")
+
                 
                 total_ms = (time.perf_counter() - total_start) * 1000
 
