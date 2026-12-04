@@ -190,28 +190,27 @@ def build_version_mapping(
 
 
 def match_chunk_to_evidence(
-    chunk,
+    context,
     version_key: str | None,
     evidence_by_version: dict,
 ) -> tuple[list[str], list[str], list[str]]:
     """
-    Match retrieved content against manually annotated evidence.
+    Match a standardized retrieved context against manually
+    annotated evidence.
 
     Returns:
-      1. content_match_ids: exact quote matches in the correct version.
-      2. metadata_verified_ids: quote matches with valid section and page.
-      3. metadata_mismatch_ids: quote matches with section or page mismatch.
-
-    Content matching determines retrieval relevance.
-    Metadata verification independently evaluates provenance quality.
+      1. Content-matched evidence IDs.
+      2. Evidence IDs with verified section and page.
+      3. Evidence IDs with section or page mismatches.
     """
 
     if version_key is None:
         return [], [], []
 
-    content = normalize_text(chunk.content)
+    content = normalize_text(context.text)
+    
+    section_values = context.metadata.get("section_path") or []
 
-    section_values = chunk.section_path or []
     if not isinstance(section_values, list):
         section_values = [section_values]
 
@@ -219,7 +218,7 @@ def match_chunk_to_evidence(
         " ".join(str(value) for value in section_values)
     )
 
-    page_values = chunk.page_numbers or []
+    page_values = context.page_numbers or []
     page_set = {str(value) for value in page_values}
 
     content_match_ids = []
@@ -244,7 +243,7 @@ def match_chunk_to_evidence(
             else False
         )
 
-        page_matches = (str(evidence["page_number"]) in page_set)
+        page_matches = str(evidence["page_number"]) in page_set
 
         if section_matches and page_matches:
             metadata_verified_ids.append(evidence_id)
