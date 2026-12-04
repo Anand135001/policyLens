@@ -31,7 +31,7 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["apps/api/tests"]
+testpaths = ["apps/api/tests", "evals/tests"]
 pythonpath = ["apps/api"]
 addopts = "-ra"
 
