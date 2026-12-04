@@ -120,6 +120,7 @@ def test_as_of_date_uses_version_resolver(monkeypatch):
         db=object(),
         version_resolver=resolve_versions,
         retrieval_only=True,
+        temporal_filter=True,
     )
 
     response = adapter.query(
@@ -135,16 +136,42 @@ def test_as_of_date_uses_version_resolver(monkeypatch):
     )
 
 
-def test_as_of_date_requires_version_resolver():
-    adapter = PolicyLensAdapter(db=object())
-
+def test_temporal_filter_requires_version_resolver():
     with pytest.raises(ValueError, match="version_resolver"):
-        adapter.query(
-            RAGRequest(
-                question="Who is eligible?",
-                as_of_date=date(2020, 4, 1),
-            )
+        PolicyLensAdapter(
+            db=object(),
+            temporal_filter=True,
         )
+
+
+def test_as_of_date_without_temporal_filter_uses_configured_versions(
+    monkeypatch,
+):
+    captured = {}
+
+    def fake_retrieve(**kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setitem(
+        adapter_module.RETRIEVERS,
+        "vector",
+        fake_retrieve,
+    )
+
+    adapter = PolicyLensAdapter(
+        db=object(),
+        version_ids=[VERSION_ID],
+        retrieval_only=True,
+    )
+
+    adapter.query(
+        RAGRequest(
+            question="Who is eligible?",
+            as_of_date=date(2020, 4, 1),
+        )
+    )
+    assert captured["version_ids"] == [VERSION_ID]
 
 
 def test_no_retrieved_contexts_produces_abstention(monkeypatch):

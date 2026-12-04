@@ -55,12 +55,15 @@ class PolicyLensAdapter:
     through the standard RAGAdapter contract.
     """
 
+    
     def __init__(
         self,
         db: Session,
         retriever: str = "vector",
         top_k: int = 5,
+        version_ids: Sequence[UUID] | None = None,
         version_resolver: VersionResolver | None = None,
+        temporal_filter: bool = False,
         retrieval_only: bool = False,
     ):
         if retriever not in RETRIEVERS:
@@ -68,31 +71,41 @@ class PolicyLensAdapter:
                 f"Unknown retriever: {retriever}. "
                 f"Choose from: {', '.join(RETRIEVERS)}"
             )
-
+    
         if top_k < 1:
             raise ValueError("top_k must be at least 1")
-
+    
+        if temporal_filter and version_resolver is None:
+            raise ValueError(
+                "temporal_filter requires a version_resolver."
+            )
+    
         self.db = db
         self.retriever_name = retriever
         self.retrieval_function = RETRIEVERS[retriever]
         self.top_k = top_k
+        self.version_ids = (
+            list(version_ids) if version_ids is not None else None
+        )
         self.version_resolver = version_resolver
+        self.temporal_filter = temporal_filter
         self.retrieval_only = retrieval_only
 
     def query(self, request: RAGRequest) -> RAGResponse:
-        # A date must never be silently ignored.
-        if request.as_of_date is not None:
-            if self.version_resolver is None:
+        
+        # A temporal filter requires an evaluation date.
+        if self.temporal_filter:
+            if request.as_of_date is None:
                 raise ValueError(
-                    "An as_of_date was provided, but no version_resolver "
-                    "is configured."
+                    "as_of_date is required when temporal_filter is enabled."
                 )
-
+        
             version_ids = list(
                 self.version_resolver(request.as_of_date)
             )
         else:
-            version_ids = None
+            # Search only the configured versions, if provided.
+            version_ids = self.version_ids
 
         # 1. Retrieve relevant chunks.
         retrieval_start = time.perf_counter()
@@ -170,6 +183,8 @@ class PolicyLensAdapter:
                         "phrase_score": item.get("phrase_score"),
                         "vector_rank": item.get("vector_rank"),
                         "keyword_rank": item.get("keyword_rank"),
+                        "section_path": section_path,
+                        "phrase_score_breakdown": item.get("phrase_score_breakdown", {}),
                     },
                 )
             )
