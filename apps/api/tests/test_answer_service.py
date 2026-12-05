@@ -271,3 +271,42 @@ def test_both_provider_failures_are_recorded(
     assert attempts[1].provider == "openrouter"
     assert attempts[1].status == "failed"
     assert attempts[1].error_type == "RuntimeError"
+
+
+def test_openrouter_fallback_on_gemini_remote_protocol_error(
+    monkeypatch,
+    configure_both_providers,
+):
+    class RemoteProtocolError(Exception):
+        pass
+
+    def fail_gemini(*args):
+        raise RemoteProtocolError(
+            "Server disconnected without sending a response"
+        )
+
+    expected = answer.GeneratedText(
+        text="The deadline is 31 December.",
+        provider="openrouter",
+        finish_reason="stop",
+    )
+
+    monkeypatch.setattr(
+        answer,
+        "_generate_with_gemini",
+        fail_gemini,
+    )
+    monkeypatch.setattr(
+        answer,
+        "_generate_with_openrouter",
+        lambda *args: expected,
+    )
+
+    result = answer._generate_text(
+        system_instruction="Be accurate.",
+        user_content="What is the deadline?",
+        max_output_tokens=500,
+    )
+
+    assert result.text == expected.text
+    assert result.provider == "openrouter"

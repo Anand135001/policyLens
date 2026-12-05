@@ -87,7 +87,12 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
     exception_name = type(exc).__name__.lower()
     return any(
         term in exception_name
-        for term in ("timeout", "connecterror", "connectionerror")
+        for term in (
+            "timeout",
+            "connecterror", 
+            "connectionerror",
+            "remoteprotocolerror",
+        )
     )
 
 
