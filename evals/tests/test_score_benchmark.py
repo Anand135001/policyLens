@@ -68,3 +68,21 @@ def test_unanswerable_case_has_no_gold_citation_coverage():
 
     assert scored["gold_evidence_citation_covered"] is None
     assert scored["abstention_correct"] is True
+
+
+def test_expected_answer_match_handles_number_grouping():
+    test_cases = [
+        ("Rs.6000 per year", "Rs. 6,000 per year"),
+        ("Rs.150000", "Rs. 1,50,000"),
+        ("1234567", "1,234,567"),
+    ]
+
+    for expected, generated in test_cases:
+        result = make_result(
+            answer=generated,
+            expected_answer=expected,
+        )
+
+        scored = score_case(result, top_k=5)
+
+        assert scored["expected_answer_match"] is True

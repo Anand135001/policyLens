@@ -27,10 +27,18 @@ def load_results(path: Path) -> list[dict]:
 
 
 def normalize_text(text: str) -> str:
-    """Normalize text for basic expected-answer matching."""
+    """Normalize text while preserving numeric values."""
+    
     text = unicodedata.normalize("NFKC", text).casefold()
-    return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
+    # Remove valid thousands separators from Western and Indian
+    # number formats before removing other punctuation.
+    text = re.sub(
+        r"(?<![\d,])(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?![\d,])",
+        lambda match: match.group(0).replace(",", ""),
+        text,
+    )
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 MONTHS = {
     "january": 1,
