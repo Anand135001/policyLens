@@ -28,7 +28,7 @@ def load_results(path: Path) -> list[dict]:
 
 def normalize_text(text: str) -> str:
     """Normalize text while preserving numeric values."""
-    
+
     text = unicodedata.normalize("NFKC", text).casefold()
 
     # Remove valid thousands separators from Western and Indian
@@ -195,6 +195,7 @@ def score_case(result: dict, top_k: int) -> dict:
     expected_answer = case.get("expected_answer")
     answerable = case.get("answerable", True)
     generation_status = generation.get("status", "unknown")
+    end_to_end_answer_success = None
 
     if retrieval_only:
         answer_match = None
@@ -206,16 +207,27 @@ def score_case(result: dict, top_k: int) -> dict:
     else:
         # Answer accuracy applies only to answerable questions.
         if answerable:
-            answer_match = (
-                normalize_text(
-                    normalize_dates_for_comparison(expected_answer)
+            if generation_status == "generated":
+                answer_match = (
+                    normalize_text(
+                        normalize_dates_for_comparison(expected_answer)
+                    )
+                    in normalize_text(
+                        normalize_dates_for_comparison(answer)
+                    )
+                    if expected_answer else False
                 )
-                in normalize_text(
-                    normalize_dates_for_comparison(answer)
-                )
-                if expected_answer else False
+            else:
+                # Generation failure is not an answer-quality judgment.
+                answer_match = None
+        
+            # End-to-end success includes generation failures.
+            end_to_end_answer_success = (
+                answer_match
+                if generation_status == "generated"
+                else False
             )
-
+        
             abstention_correct = None
 
         # Abstention accuracy applies only to unanswerable questions.
@@ -293,6 +305,7 @@ def score_case(result: dict, top_k: int) -> dict:
         "precision_at_k": precision,
         "mrr": mrr,
         "expected_answer_match": answer_match,
+        "end_to_end_answer_success": end_to_end_answer_success,
         "abstention_correct": abstention_correct,
         "stale_evidence_found": stale_found,
         "future_revision_found": future_found,
@@ -373,6 +386,9 @@ def main():
         "expected_answer_accuracy": rate(
             "expected_answer_match"
         ),
+        "end_to_end_answer_success_rate": rate(
+            "end_to_end_answer_success"
+        ),
         "stale_evidence_case_rate": rate(
             "stale_evidence_found"
         ),
@@ -423,8 +439,12 @@ def main():
     print(f"Precision@{args.top_k}: {summary['precision_at_k']:.2%}")
     print(f"MRR: {summary['mrr']:.2f}")
     print(
-        "Expected answer accuracy: "
+        "Expected answer accuracy (generated answers): "
         + format_percentage(summary["expected_answer_accuracy"])
+    )
+    print(
+        "End-to-end answer success (all answerable cases): "
+        + format_percentage(summary["end_to_end_answer_success_rate"])
     )
     print(
         "Generation success rate: "

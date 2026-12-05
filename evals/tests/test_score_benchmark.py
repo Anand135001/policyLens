@@ -7,6 +7,7 @@ def make_result(
     answer="The expected answer [S1].",
     expected_answer="The expected answer",
     chunks=None,
+    generation_status="generated"
 ):
     return {
         "case": {
@@ -21,7 +22,7 @@ def make_result(
             "retrieved_chunks": chunks or [],
         },
         "generation": {
-            "status": "generated",
+            "status": generation_status,
             "answer": answer,
         },
         "system": {
@@ -55,6 +56,8 @@ def test_valid_gold_citation_is_credited():
     assert scored["gold_evidence_citation_covered"] is True
     assert scored["citation_count"] == 2
     assert scored["invalid_citations"] == ["S9"]
+    assert scored["expected_answer_match"] is True
+    assert scored["end_to_end_answer_success"] is True
 
 
 def test_unanswerable_case_has_no_gold_citation_coverage():
@@ -68,6 +71,7 @@ def test_unanswerable_case_has_no_gold_citation_coverage():
 
     assert scored["gold_evidence_citation_covered"] is None
     assert scored["abstention_correct"] is True
+    assert scored["end_to_end_answer_success"] is None
 
 
 def test_expected_answer_match_handles_number_grouping():
@@ -86,3 +90,16 @@ def test_expected_answer_match_handles_number_grouping():
         scored = score_case(result, top_k=5)
 
         assert scored["expected_answer_match"] is True
+
+
+def test_generation_failure_is_not_counted_as_answer_mismatch():
+    result = make_result(
+        answer="",
+        generation_status="generation_failed",
+    )
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["expected_answer_match"] is None
+    assert scored["end_to_end_answer_success"] is False
+    assert scored["generation_succeeded"] is False
