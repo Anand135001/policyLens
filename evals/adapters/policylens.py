@@ -1,7 +1,7 @@
 import re
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Mapping
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -65,6 +65,7 @@ class PolicyLensAdapter:
         version_resolver: VersionResolver | None = None,
         temporal_filter: bool = False,
         retrieval_only: bool = False,
+        version_metadata_by_id: Mapping[str, dict] | None = None,
     ):
         if retriever not in RETRIEVERS:
             raise ValueError(
@@ -90,6 +91,9 @@ class PolicyLensAdapter:
         self.version_resolver = version_resolver
         self.temporal_filter = temporal_filter
         self.retrieval_only = retrieval_only
+        self.version_metadata_by_id = dict(
+            version_metadata_by_id or {}
+        )
 
     def query(self, request: RAGRequest) -> RAGResponse:
         
@@ -130,6 +134,16 @@ class PolicyLensAdapter:
             chunk = item["chunk"]
             document = item["document"]
             version = item["version"]
+
+            dataset_version_metadata = self.version_metadata_by_id.get(
+                str(version.id),
+                {},
+            )
+            revision_date = dataset_version_metadata.get("revision_date")
+            source_version_label = version.version_label or "Unknown"
+            
+            if revision_date:
+                source_version_label += (f" (revision date: {revision_date})")
 
             source_label = f"S{rank}"
             context_id = str(chunk.id)
@@ -185,6 +199,7 @@ class PolicyLensAdapter:
                         "keyword_rank": item.get("keyword_rank"),
                         "section_path": section_path,
                         "phrase_score_breakdown": item.get("phrase_score_breakdown", {}),
+                        "revision_date": revision_date,
                     },
                 )
             )
@@ -194,7 +209,7 @@ class PolicyLensAdapter:
                 {
                     "source_id": source_label,
                     "document_title": document.title,
-                    "version_label": version.version_label or "Unknown",
+                    "version_label": source_version_label,
                     "pages": chunk.page_numbers or [],
                     "section": section_path,
                     "content": chunk.content,

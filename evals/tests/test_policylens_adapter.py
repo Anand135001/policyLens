@@ -206,3 +206,45 @@ def test_no_retrieved_contexts_produces_abstention(monkeypatch):
     assert response.metadata["generation_status"] == (
         "abstained_no_retrieved_chunks"
     )
+
+
+def test_generation_receives_dataset_revision_date(monkeypatch):
+    captured = {}
+
+    def fake_retrieve(**kwargs):
+        return [make_retrieval_item()]
+
+    def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return make_generated_answer()
+
+    monkeypatch.setitem(
+        adapter_module.RETRIEVERS,
+        "vector",
+        fake_retrieve,
+    )
+    monkeypatch.setattr(
+        adapter_module,
+        "generate_grounded_answer_result",
+        fake_generate,
+    )
+
+    adapter = PolicyLensAdapter(
+        db=object(),
+        version_metadata_by_id={
+            str(VERSION_ID): {
+                "revision_date": "2019-06-21",
+            }
+        },
+    )
+
+    adapter.query(
+        RAGRequest(
+            question="Who is eligible?",
+            as_of_date=date(2020, 4, 1),
+        )
+    )
+
+    source = captured["sources"][0]
+
+    assert source["version_label"] == ("2020 (revision date: 2019-06-21)")

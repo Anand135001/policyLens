@@ -376,6 +376,13 @@ def main() -> None:
         benchmark_version_ids = [
             version.id for version in version_by_id.values()
         ]
+
+        version_metadata_by_id = {
+            str(version_by_id[version_key].id): version_metadata_by_key[
+                version_key
+            ]
+            for version_key in version_by_id
+        }
         
         def resolve_versions(as_of_date: date) -> list:
             return get_as_of_version_ids(
@@ -396,6 +403,7 @@ def main() -> None:
             ),
             temporal_filter=args.temporal_filter,
             retrieval_only=args.retrieval_only,
+            version_metadata_by_id=version_metadata_by_id,
         )
 
         print("\n========== POLICYLENS BENCHMARK ==========")
