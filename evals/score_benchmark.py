@@ -275,41 +275,6 @@ def score_case(result: dict, top_k: int) -> dict:
             if cited_matches & gold_ids:
                 cited_gold_evidence = True
 
-        # Identify citations and connect [S1] to retrieved chunk rank 1.
-        citation_groups = re.findall(r"\[([^\]]+)\]", answer)
-
-        citation_ids = {
-            citation_id
-            for group in citation_groups
-            for citation_id in re.findall(r"\bS\d+\b", group)
-        }
-
-        cited_gold_evidence = False
-        invalid_citations = []
-
-        for citation_id in citation_ids:
-            rank = int(citation_id[1:])
-
-            if rank < 1 or rank > len(chunks):
-                invalid_citations.append(citation_id)
-                continue
-
-            cited_chunk = next(
-                (chunk for chunk in chunks if chunk["rank"] == rank),
-                None,
-            )
-
-            if cited_chunk is None:
-                invalid_citations.append(citation_id)
-                continue
-
-            cited_matches = set(
-                cited_chunk.get("matched_evidence_ids", [])
-            )
-
-            if cited_matches & gold_ids:
-                cited_gold_evidence = True
-
     stale_found = bool(retrieved_stale_ids)
     future_found = bool(future_chunk_ranks)
 
