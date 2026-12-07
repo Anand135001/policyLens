@@ -275,6 +275,10 @@ def run_benchmark(
                 "generation": {
                     "status": answer_status,
                     "answer": answer,
+                    "citations": [
+                        citation.model_dump(mode="json")
+                        for citation in response.citations
+                    ],
                     "provider": response.metadata.get("provider"),
                     "model": response.metadata.get("model"),
                     "finish_reason": response.metadata.get(

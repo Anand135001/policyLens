@@ -3,7 +3,6 @@ import json
 import re
 import unicodedata
 from datetime import date
-from datetime import date
 from pathlib import Path
 from statistics import mean
 
@@ -272,7 +271,7 @@ def score_case(result: dict, top_k: int) -> dict:
     if retrieval_only:
         answer_match = None
         abstention_correct = None
-        citation_ids = set()
+        citation_count = None
         cited_gold_evidence = None
         invalid_citations = []
 
@@ -331,41 +330,85 @@ def score_case(result: dict, top_k: int) -> dict:
                 )
             )
 
-        # Parse citations such as [S1] and [S1, S2].
-        citation_groups = re.findall(r"\[([^\]]+)\]", answer)
+        # Prefer structured citations when the adapter provides them.
+        # Fall back to [S1], [S2] markers for older result files.
+        structured_citations = generation.get("citations") or []
 
-        citation_ids = {
-            citation_id
-            for group in citation_groups
-            for citation_id in re.findall(r"\bS\d+\b", group)
-        }
-
-        # Citation coverage is evaluated only for answerable cases.
         cited_gold_evidence = False if answerable else None
         invalid_citations = []
 
-        for citation_id in citation_ids:
-            rank = int(citation_id[1:])
+        if structured_citations:
+            citation_count = len(structured_citations)
 
-            if rank < 1 or rank > len(chunks):
-                invalid_citations.append(citation_id)
-                continue
+            for citation in structured_citations:
+                citation_id = str(
+                    citation.get("citation_id")
+                    or citation.get("context_id")
+                    or "unknown"
+                )
+                context_id = citation.get("context_id")
 
-            cited_chunk = next(
-                (chunk for chunk in chunks if chunk["rank"] == rank),
-                None,
+                cited_chunk = next(
+                    (
+                        chunk
+                        for chunk in chunks
+                        if chunk.get("chunk_id") == context_id
+                    ),
+                    None,
+                )
+
+                if cited_chunk is None:
+                    invalid_citations.append(citation_id)
+                    continue
+
+                cited_matches = set(
+                    cited_chunk.get("matched_evidence_ids", [])
+                )
+
+                if cited_matches & gold_ids:
+                    cited_gold_evidence = True
+
+        else:
+            # Backward compatibility with older [S1] citations.
+            citation_groups = re.findall(
+                r"\[([^\]]+)\]",
+                answer,
             )
 
-            if cited_chunk is None:
-                invalid_citations.append(citation_id)
-                continue
+            citation_ids = {
+                citation_id
+                for group in citation_groups
+                for citation_id in re.findall(r"\bS\d+\b", group)
+            }
 
-            cited_matches = set(
-                cited_chunk.get("matched_evidence_ids", [])
-            )
+            citation_count = len(citation_ids)
 
-            if cited_matches & gold_ids:
-                cited_gold_evidence = True
+            for citation_id in citation_ids:
+                rank = int(citation_id[1:])
+
+                if rank < 1 or rank > len(chunks):
+                    invalid_citations.append(citation_id)
+                    continue
+
+                cited_chunk = next(
+                    (
+                        chunk
+                        for chunk in chunks
+                        if chunk["rank"] == rank
+                    ),
+                    None,
+                )
+
+                if cited_chunk is None:
+                    invalid_citations.append(citation_id)
+                    continue
+
+                cited_matches = set(
+                    cited_chunk.get("matched_evidence_ids", [])
+                )
+
+                if cited_matches & gold_ids:
+                    cited_gold_evidence = True
 
     stale_found = bool(retrieved_stale_ids)
     future_found = bool(future_chunk_ranks)
@@ -385,7 +428,7 @@ def score_case(result: dict, top_k: int) -> dict:
         "stale_chunk_ranks": stale_chunk_ranks,
         "future_chunk_ranks": future_chunk_ranks,
         "gold_evidence_citation_covered": cited_gold_evidence,
-        "citation_count": (None if retrieval_only else len(citation_ids)),
+        "citation_count": citation_count,
         "invalid_citations": invalid_citations,
         "retrieval_ms": result["timing_ms"]["retrieval"],
         "generation_ms": result["timing_ms"]["generation"],
