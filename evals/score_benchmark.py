@@ -613,7 +613,7 @@ def main():
         + format_percentage(summary["generation_success_rate"])
     )
     print(
-        "Generation completeness (among successful generations): "
+        "Non-truncated generation rate: "
         + format_percentage(summary["generation_completeness_rate"])
     )
     print(
