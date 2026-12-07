@@ -76,8 +76,16 @@ def test_successful_query_returns_standardized_response(monkeypatch):
         fake_generate,
     )
 
-    adapter = PolicyLensAdapter(db=object())
-
+    adapter = PolicyLensAdapter(
+        db=object(),
+        version_metadata_by_id={
+            str(VERSION_ID): {
+                "document_key": "pmkisan_guidelines",
+                "version_key": "pmkisan_2019_06_21",
+                "revision_date": "2019-06-21",
+            }
+        },
+    )
     response = adapter.query(
         RAGRequest(question="Who is eligible for PM-KISAN?")
     )
@@ -90,6 +98,12 @@ def test_successful_query_returns_standardized_response(monkeypatch):
     assert response.retrieved_contexts[0].context_id == str(CHUNK_ID)
     assert response.retrieved_contexts[0].rank == 1
     assert response.retrieved_contexts[0].score == pytest.approx(0.8)
+    
+    context = response.retrieved_contexts[0]
+
+    assert context.document_key == "pmkisan_guidelines"
+    assert context.version_key == "pmkisan_2019_06_21"
+    assert context.version_id == str(VERSION_ID)
 
     assert len(response.citations) == 1
     assert response.citations[0].citation_id == "S1"

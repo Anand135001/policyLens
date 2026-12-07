@@ -167,8 +167,15 @@ class PolicyLensAdapter:
                     source_id=source_label,
                     source_name=document.title,
                     document_id=str(document.id),
+                    document_key=dataset_version_metadata.get("document_key"),
                     version_id=str(version.id),
+                    version_key=dataset_version_metadata.get("version_key"),
                     version_label=version.version_label,
+                    revision_date=(
+                        date.fromisoformat(revision_date)
+                        if revision_date
+                        else None
+                    ),
                     published_at=version.published_at,
                     effective_from=(
                         version.effective_from.date()

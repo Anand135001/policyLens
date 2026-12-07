@@ -34,8 +34,12 @@ class RetrievedContext(BaseModel):
     source_name: str | None = None
 
     document_id: str | None = None
+    document_key: str | None = None
+    
     version_id: str | None = None
+    version_key: str | None = None
     version_label: str | None = None
+    revision_date: date | None = None
 
     published_at: datetime | None = None
     effective_from: date | None = None

@@ -457,13 +457,8 @@ def main() -> None:
 
                 for context in response.retrieved_contexts:
                     db_version_id = context.version_id
-
-                    version_key = (
-                        version_key_by_db_id.get(db_version_id)
-                        if db_version_id
-                        else None
-                    )
-
+                    version_key = context.version_key
+                    
                     (
                         matched_ids,
                         metadata_verified_ids,
@@ -476,11 +471,11 @@ def main() -> None:
 
                     retrieved_evidence_ids.extend(matched_ids)
 
-                    revision_date = None
-                    if version_key is not None:
-                        revision_date = version_metadata_by_key[
-                            version_key
-                        ]["revision_date"]
+                    revision_date = (
+                        context.revision_date.isoformat()
+                        if context.revision_date
+                        else None
+                    )
 
                     section_path = (
                         context.metadata.get("section_path") or []
