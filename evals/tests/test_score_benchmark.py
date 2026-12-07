@@ -218,3 +218,61 @@ def test_generation_failure_is_excluded_from_fact_coverage():
     assert scored["expected_fact_count"] == 1
     assert scored["matched_expected_fact_count"] is None
     assert scored["expected_fact_coverage"] is None
+
+
+def test_structured_citation_is_credited_using_context_id():
+    result = make_result(
+        answer="The expected answer.",
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "chunk-1",
+                "matched_evidence_ids": ["gold-1"],
+                "revision_date": "2019-06-21",
+            }
+        ],
+    )
+
+    result["generation"]["citations"] = [
+        {
+            "citation_id": "citation-1",
+            "context_id": "chunk-1",
+            "quote": "The expected answer",
+            "metadata": {},
+        }
+    ]
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["gold_evidence_citation_covered"] is True
+    assert scored["citation_count"] == 1
+    assert scored["invalid_citations"] == []
+
+
+def test_structured_citation_with_unknown_context_is_invalid():
+    result = make_result(
+        answer="The expected answer.",
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "chunk-1",
+                "matched_evidence_ids": ["gold-1"],
+                "revision_date": "2019-06-21",
+            }
+        ],
+    )
+
+    result["generation"]["citations"] = [
+        {
+            "citation_id": "citation-unknown",
+            "context_id": "unknown-chunk",
+            "quote": "Some unsupported quote",
+            "metadata": {},
+        }
+    ]
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["gold_evidence_citation_covered"] is False
+    assert scored["citation_count"] == 1
+    assert scored["invalid_citations"] == ["citation-unknown"]
