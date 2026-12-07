@@ -40,6 +40,43 @@ def normalize_text(text: str) -> str:
     )
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
+
+def evaluate_expected_facts(
+    answer: str,
+    expected_facts: list[dict],
+) -> dict:
+    """Evaluate required facts using configured phrase alternatives."""
+
+    normalized_answer = f" {normalize_text(answer)} "
+
+    matched_fact_ids = []
+    missing_fact_ids = []
+
+    for fact in expected_facts:
+        matched = any(
+            f" {normalize_text(term)} " in normalized_answer
+            for term in fact["match_any"]
+        )
+
+        if matched:
+            matched_fact_ids.append(fact["fact_id"])
+        else:
+            missing_fact_ids.append(fact["fact_id"])
+
+    total = len(expected_facts)
+    matched_count = len(matched_fact_ids)
+
+    return {
+        "expected_fact_count": total,
+        "matched_expected_fact_count": matched_count,
+        "expected_fact_coverage": (
+            matched_count / total if total else None
+        ),
+        "matched_expected_fact_ids": matched_fact_ids,
+        "missing_expected_fact_ids": missing_fact_ids,
+    }
+
+
 MONTHS = {
     "january": 1,
     "february": 2,
@@ -195,6 +232,26 @@ def score_case(result: dict, top_k: int) -> dict:
     expected_answer = case.get("expected_answer")
     answerable = case.get("answerable", True)
     generation_status = generation.get("status", "unknown")
+    expected_facts = case.get("expected_facts")
+
+    expected_fact_count = (
+        len(expected_facts)
+        if expected_facts is not None
+        else None
+    )
+
+    fact_result = None
+    
+    if (
+        not retrieval_only
+        and answerable
+        and generation_status == "generated"
+        and expected_facts
+    ):
+        fact_result = evaluate_expected_facts(
+            answer,
+            expected_facts,
+        )
 
     # Measure completeness separately from generation success.
     # Unknown finish reasons are not assumed to be complete.
@@ -338,6 +395,26 @@ def score_case(result: dict, top_k: int) -> dict:
         ),
         "generation_complete": generation_complete,
         "total_ms": result["timing_ms"]["total"],
+        "expected_fact_count": expected_fact_count,
+        "matched_expected_fact_count": (
+            fact_result["matched_expected_fact_count"]
+            if fact_result else None
+        ),
+        
+        "expected_fact_coverage": (
+            fact_result["expected_fact_coverage"]
+            if fact_result else None
+        ),
+        
+        "matched_expected_fact_ids": (
+            fact_result["matched_expected_fact_ids"]
+            if fact_result else None
+        ),
+        
+        "missing_expected_fact_ids": (
+            fact_result["missing_expected_fact_ids"]
+            if fact_result else None
+        ),
     }
 
 
@@ -377,6 +454,27 @@ def main():
         score_case(result, args.top_k)
         for result in results
     ]
+
+    evaluated_fact_cases = [
+        item for item in scored_cases
+        if item["expected_fact_coverage"] is not None
+    ]
+    
+    total_expected_facts = sum(
+        item["expected_fact_count"]
+        for item in evaluated_fact_cases
+    )
+    
+    matched_expected_facts = sum(
+        item["matched_expected_fact_count"]
+        for item in evaluated_fact_cases
+    )
+    
+    expected_fact_micro_coverage = (
+        matched_expected_facts / total_expected_facts
+        if total_expected_facts
+        else None
+    )
 
     def rate(field):
         return average([
@@ -433,6 +531,10 @@ def main():
         "retrieval_only": retrieval_only,
         "generation_success_rate": rate("generation_succeeded"),
         "generation_completeness_rate": rate("generation_complete"),
+        "expected_fact_case_count": len(evaluated_fact_cases),
+        "expected_fact_count": total_expected_facts,
+        "matched_expected_fact_count": matched_expected_facts,
+        "expected_fact_micro_coverage": expected_fact_micro_coverage,
     }
 
     output_path = input_path.with_name(
@@ -487,7 +589,14 @@ def main():
         "Average total time: "
         + format_ms(summary["average_total_ms"])
     )
-
+    print(
+        "Expected-fact coverage (micro): "
+        + format_percentage(summary["expected_fact_micro_coverage"])
+    )
+    print(
+        "Annotated cases evaluated: "
+        f"{summary['expected_fact_case_count']}"
+    )   
     print(
         "Abstention accuracy: "
         + format_percentage(summary["abstention_accuracy"])

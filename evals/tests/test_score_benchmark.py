@@ -144,3 +144,77 @@ def test_failed_generation_has_no_completeness_result():
 
     assert scored["generation_succeeded"] is False
     assert scored["generation_complete"] is None
+
+
+def test_expected_fact_evaluator_measures_partial_coverage():
+    result = make_result(
+        answer="The farmer's bank account number is recorded."
+    )
+
+    result["case"]["expected_facts"] = [
+        {
+            "fact_id": "bank_account",
+            "description": "Bank Account Number",
+            "match_any": ["bank account number"],
+        },
+        {
+            "fact_id": "aadhaar",
+            "description": "Aadhaar Number",
+            "match_any": ["aadhaar number"],
+        },
+    ]
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["expected_fact_count"] == 2
+    assert scored["matched_expected_fact_count"] == 1
+    assert scored["expected_fact_coverage"] == 0.5
+
+    assert scored["matched_expected_fact_ids"] == [
+        "bank_account"
+    ]
+
+    assert scored["missing_expected_fact_ids"] == [
+        "aadhaar"
+    ]
+
+
+def test_expected_fact_matching_respects_word_boundaries():
+    from evals.score_benchmark import evaluate_expected_facts
+
+    facts = [
+        {
+            "fact_id": "name",
+            "description": "Name",
+            "match_any": ["name"],
+        }
+    ]
+
+    result = evaluate_expected_facts(
+        "The surname is recorded.",
+        facts,
+    )
+
+    assert result["matched_expected_fact_count"] == 0
+    assert result["expected_fact_coverage"] == 0.0
+
+
+def test_generation_failure_is_excluded_from_fact_coverage():
+    result = make_result(
+        answer="",
+        generation_status="generation_failed",
+    )
+
+    result["case"]["expected_facts"] = [
+        {
+            "fact_id": "bank_account",
+            "description": "Bank Account Number",
+            "match_any": ["bank account number"],
+        }
+    ]
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["expected_fact_count"] == 1
+    assert scored["matched_expected_fact_count"] is None
+    assert scored["expected_fact_coverage"] is None
