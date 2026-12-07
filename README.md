@@ -1,0 +1,262 @@
+# PolicyLens
+
+**Evaluate whether a retrieval-augmented generation (RAG) system retrieves the right evidence, respects document versions, and grounds its answers in that evidence.**
+
+PolicyLens is a prototype evaluation framework for RAG applications that work with documents that change over time. It separates the evaluation engine from the RAG application being evaluated: an application connects through a small adapter contract and returns a standardized answer, retrieved passages, citations, and metadata.
+
+> **Project status:** Research/prototype implementation. The repository includes a PostgreSQL-backed PolicyLens RAG application, a reusable evaluation engine, a PM-KISAN benchmark dataset, and a small database-free external-RAG integration demo.
+
+## Why PolicyLens?
+
+A RAG system can retrieve a relevant passage but still use an outdated revision, answer without sufficient support, or cite a passage it did not retrieve. Traditional retrieval scores alone do not capture all of these failure modes.
+
+PolicyLens evaluates a RAG system against benchmark cases and annotated evidence. Each case can specify an `as_of_date`, expected answerability, gold evidence, stale evidence, and optional expected facts. This makes it possible to test not only whether a passage was retrieved, but also whether the retrieved version was appropriate for the question's date.
+
+## Core capabilities
+
+- **Adapter-based integration:** connect a RAG application using the `RAGAdapter` protocol and the standard `RAGRequest` / `RAGResponse` schemas.
+- **Evidence-aware retrieval evaluation:** match retrieved passages to annotated benchmark evidence using document-version metadata.
+- **Temporal evaluation:** record stale or future revisions relative to a case's `as_of_date`; the PolicyLens adapter can select the latest available document version for that date when temporal filtering is enabled.
+- **Multiple retrieval strategies:** the PolicyLens adapter exposes vector, keyword, keyword-phrase, and hybrid retrieval.
+- **Answer and abstention evaluation:** score generated answers, unanswerable cases, and optional expected-fact annotations.
+- **Citation evaluation:** preserve structured citations in benchmark results, map them to retrieved contexts, and detect citations that do not refer to a returned context. Older `[S1]`-style answer citations are also supported by the scorer.
+- **Reproducible outputs:** write one JSON object per case to JSONL and produce a separate JSON score summary.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Benchmark dataset\nCases, versions, evidence] --> B[Generic evaluation runner]
+    B --> C[RAGAdapter contract]
+    C --> D[PolicyLens adapter]
+    C --> E[External RAG adapter]
+    D --> F[PolicyLens retrieval and generation]
+    E --> G[Independent RAG application]
+    F --> H[Standard RAGResponse]
+    G --> H
+    H --> I[Evidence matching and JSONL results]
+    I --> J[Scoring and reliability report]
+```
+
+The generic runner depends on the adapter contract and standardized schemas, not on PolicyLens's PostgreSQL models or API services. The included `PolicyLensAdapter` is one implementation of that contract. The external demo provides another implementation backed by its own in-memory toy corpus.
+
+### Adapter contract
+
+An adapter must provide a `query()` method that accepts a `RAGRequest` and returns a `RAGResponse`:
+
+```python
+from evals.schemas.rag import RAGRequest, RAGResponse
+
+class RAGAdapter:
+    def query(self, request: RAGRequest) -> RAGResponse:
+        ...
+```
+
+The protocol is structural: an external adapter does not need to inherit from a PolicyLens base class. It only needs to implement the expected method and return the standard response model.
+
+Important fields:
+
+| Type | Purpose |
+|---|---|
+| `RAGRequest.question` | User question sent to the RAG application |
+| `RAGRequest.as_of_date` | Date against which the answer and document version should be evaluated |
+| `RetrievedContext.context_id` | Stable ID for a returned passage |
+| `RetrievedContext.version_key` | Benchmark version identifier used to map passages to annotated evidence |
+| `RetrievedContext.rank` | 1-based position in the retrieval results |
+| `Citation.context_id` | ID of the returned context supporting the citation |
+| `RAGResponse.answer` | Generated answer, if generation was performed |
+| `RAGResponse.citations` | Structured citations included by the RAG application |
+
+**Integration requirement:** map each returned passage to the benchmark's canonical `version_key` where applicable. Each structured citation must refer to a `context_id` included in that same response. If an adapter cannot map a passage to benchmark evidence, the generic evaluator cannot credit that passage as a match to the annotated evidence.
+
+## Repository layout
+
+```text
+apps/api/                 FastAPI application and PolicyLens services
+  app/
+    api/                  API routes
+    core/                 Application configuration
+    db/                   SQLAlchemy database setup
+    services/              Retrieval, ingestion, and answer generation
+
+evals/
+  adapters/               Adapter protocol and PolicyLens adapter
+  engine/                 Generic benchmark runner
+  schemas/                Standard RAG request/response models
+  datasets/reliability_v1/ Benchmark documents, versions, cases, evidence
+  tests/                  Evaluation tests
+  run_benchmark.py        PolicyLens database-backed benchmark CLI
+  score_benchmark.py      Metrics and score report generation
+  validate_dataset.py     Benchmark dataset validation
+  runs/                   Generated benchmark JSONL and score files (ignored by Git)
+
+examples/external_rag/    Database-free independent RAG integration demo
+infra/                    Infrastructure-related files
+compose.yaml              PostgreSQL + pgvector service
+pyproject.toml            Python dependencies and tool configuration
+uv.lock                   Locked dependency versions
+```
+
+## Requirements
+
+- Python **3.12** (the project declares `>=3.12,<3.13`)
+- [uv](https://docs.astral.sh/uv/) for Python environment and dependency management
+- Docker Engine / Docker Desktop for the PostgreSQL-backed application
+- A Gemini or OpenRouter API key for provider-backed answer generation; retrieval-only runs and the external demo do not call an LLM provider
+
+## Installation
+
+From the repository root:
+
+```powershell
+uv sync --group dev
+Copy-Item .env.example .env
+```
+
+Edit `.env` and set a local PostgreSQL password. Add provider credentials only when you intend to use provider-backed generation or other API operations that require them. Do not commit `.env` or API keys.
+
+### Start PostgreSQL
+
+The Compose file starts PostgreSQL with the pgvector extension image and publishes the database on `127.0.0.1:5432`:
+
+```powershell
+docker compose up -d db
+```
+
+The Compose service requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in `.env`. The example file supplies local development values; change the password before using the database beyond a disposable local environment.
+
+Starting the container only creates the PostgreSQL service; it does not create the PolicyLens schema or load the PM-KISAN documents. The database-backed API and PolicyLens benchmark require the application schema and relevant document versions to be initialized first. Use the repository's database migration and document-ingestion workflow for a fresh database, then verify the available versions with `--list-versions`.
+
+## Quick start: database-free external RAG demo
+
+The fastest way to see the adapter-based evaluation engine work is the included external RAG example. It has its own small employee-handbook corpus and lexical retriever. It does **not** use PolicyLens's PostgreSQL database, API services, or PM-KISAN benchmark data.
+
+```powershell
+uv run python -m examples.external_rag.run_demo
+```
+
+The runner prints the path to a generated file under `evals/runs/`, for example:
+
+```text
+evals/runs/external_rag_demo_<run_id>.jsonl
+```
+
+Score that run using the path printed by the command:
+
+```powershell
+uv run python evals/score_benchmark.py --input evals/runs/external_rag_demo_<run_id>.jsonl --top-k 2
+```
+
+The example contains four annotated cases: three answerable questions and one unanswerable question. It runs in retrieval-only mode, so answer-generation and citation-quality metrics are reported as unavailable. Its tiny toy corpus is an integration example, **not evidence of general RAG quality or a meaningful production benchmark**.
+
+## Run the PolicyLens benchmark
+
+These commands use the PolicyLens adapter and therefore require a working PostgreSQL database containing the expected document versions and benchmark corpus data.
+
+First, inspect the versions available in the database:
+
+```powershell
+uv run python evals/run_benchmark.py --list-versions
+```
+
+Run the temporal-filtered vector retrieval benchmark without calling an LLM provider:
+
+```powershell
+uv run python evals/run_benchmark.py --retrieval-only --temporal-filter --retriever vector
+```
+
+The command writes a JSONL result file under `evals/runs/` and prints its location. Score that exact output file:
+
+```powershell
+uv run python evals/score_benchmark.py --input evals/runs/<generated_run_file>.jsonl --top-k 5
+```
+
+The `--input` value must be replaced with the path printed by the benchmark command.
+
+### Available benchmark options
+
+| Option | Description |
+|---|---|
+| `--top-k N` | Number of passages to retrieve per case (default: 5) |
+| `--list-versions` | List document versions currently stored in PostgreSQL |
+| `--temporal-filter` | Restrict retrieval to the latest version available as of each case date |
+| `--retrieval-only` | Evaluate retrieval without calling an LLM provider |
+| `--retriever vector` | Vector retrieval |
+| `--retriever keyword` | Keyword retrieval |
+| `--retriever keyword_phrase` | Keyword and phrase retrieval |
+| `--retriever hybrid` | Hybrid retrieval |
+| `--limit-cases N` | Run only the first N cases |
+
+For generated-answer evaluation, omit `--retrieval-only` and configure a supported provider credential in `.env`. Generation-provider availability, quotas, and network access can affect end-to-end runs.
+
+## Evaluation metrics
+
+The scorer reports metrics where the run mode and benchmark annotations provide the required information.
+
+| Metric | What it measures |
+|---|---|
+| Recall@K | Fraction of required gold evidence retrieved in the top K |
+| Precision@K | Relevant retrieved chunks divided by K |
+| MRR | Reciprocal rank of the first relevant retrieved chunk |
+| Expected-answer match | Normalized expected-answer phrase appears in the generated answer |
+| End-to-end answer success | Expected-answer match with generation failures counted as unsuccessful |
+| Abstention accuracy | Whether an unanswerable case receives an explicit abstention or the no-context abstention status |
+| Stale / future revision checks | Whether retrieved evidence is from a stale or future revision relative to the case date |
+| Gold-evidence citation coverage | Whether at least one citation resolves to a retrieved chunk matched to gold evidence |
+| Expected-fact coverage | Phrase-alternative coverage for cases annotated with expected facts |
+| Non-truncated generation rate | Fraction of successful generations with a recognized finish reason that indicates a normal stop rather than a length limit; unknown finish reasons are excluded |
+
+Some metrics are `N/A` in retrieval-only mode. Expected-answer and expected-fact checks use configured text/phrase matching; they are not a semantic judge of whether an answer is fully correct. Likewise, a normal generation stop means the provider did not report a length truncation; it does not prove that the answer is complete or factually correct.
+
+## Observed local runs
+
+The following are recorded development results, not universal performance claims:
+
+- **PM-KISAN vector retrieval:** a temporal-filtered, retrieval-only run over 34 cases reported Recall@5 **100%**, Precision@5 **22.67%**, MRR **0.88**, and no stale evidence detected in that run. Average retrieval time was **952.88 ms** in the recorded run (timing is environment-dependent).
+- **External toy demo:** a retrieval-only run over four toy cases reported Recall@2 **100%**, Precision@2 **50%**, and MRR **1.00**. This small example is intended to demonstrate integration and answerability annotations, not to compare production systems.
+
+Results depend on the dataset, database contents, machine, retrieval configuration, and (for generation runs) provider behavior. Re-run the commands above to produce fresh results for your environment.
+
+## Run tests
+
+Run the complete test suite from the repository root:
+
+```powershell
+uv run python -m pytest -q
+```
+
+The evaluation tests cover adapter contracts, the database-free external demo, benchmark serialization, citation scoring, expected-fact matching, dataset validation, and related evaluation behavior. The test count may change as the project evolves.
+
+## API development
+
+The FastAPI application is located at `apps/api/app/main.py`. Once PostgreSQL is configured and the database schema is initialized, start the development server from the repository root:
+
+```powershell
+uv run uvicorn app.main:app --app-dir apps/api --reload
+```
+
+Useful endpoints:
+
+- `GET /health` — application liveness check
+- `GET /health/ready` — checks database connectivity
+- `/docs` — interactive FastAPI documentation
+
+## Limitations and interpretation
+
+- PolicyLens is a prototype evaluation framework; benchmark results should be interpreted in the context of the annotated dataset and its coverage.
+- The PM-KISAN benchmark is a finite, domain-specific dataset. High retrieval recall does not establish broad reliability across other domains or document collections.
+- Expected-answer and expected-fact metrics rely on normalized text and configured phrase alternatives. They can miss correct paraphrases and can reward an answer that contains a phrase without fully satisfying the question.
+- Citation coverage establishes that a citation resolves to a retrieved passage matched to gold evidence. It does not independently verify that the cited passage logically entails every claim in the answer.
+- The external RAG demo is intentionally tiny and retrieval-only. It demonstrates integration, not generated-answer evaluation or production performance.
+- Provider errors, quotas, and model behavior can affect generation metrics independently of retrieval quality.
+
+## Security and repository hygiene
+
+- Keep `.env`, API keys, local uploads, and generated benchmark runs out of version control.
+- `.gitignore` excludes `.env`, `uploads/`, and `evals/runs/`; review `git status` before committing.
+- Never use real credentials in `.env.example`. It should contain placeholders only.
+- The PM-KISAN benchmark documents and annotations are separate from the independent external-RAG toy corpus. Do not use the toy demo's metrics as PolicyLens PM-KISAN benchmark results.
+
+## License
+
+No license information was confirmed during preparation of this README. Add a `LICENSE` file and update this section before presenting the repository as open source.
