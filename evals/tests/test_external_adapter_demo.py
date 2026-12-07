@@ -5,7 +5,7 @@ from evals.schemas.rag import RAGRequest
 from examples.external_rag.adapter import ExternalServiceAdapter
 from examples.external_rag.demo_data import CORPUS
 from examples.external_rag.service import StandaloneExternalRAGService
-
+from examples.external_rag.demo_data import CASES
 
 def test_external_adapter_maps_external_chunks_to_standard_schema():
     service = StandaloneExternalRAGService(CORPUS)
@@ -43,3 +43,20 @@ def test_external_service_uses_latest_version_available_as_of_date():
         for context in response.retrieved_contexts
     )
     assert "22 days" in response.retrieved_contexts[0].text
+
+
+def test_external_demo_cases_have_explicit_answerability():
+    assert all(
+        type(case.get("answerable")) is bool
+        for case in CASES
+    )
+
+    unanswerable_ids = [
+        case["case_id"]
+        for case in CASES
+        if not case["answerable"]
+    ]
+
+    assert unanswerable_ids == [
+        "external_unanswerable_mobile_reimbursement"
+    ]
