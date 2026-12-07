@@ -587,20 +587,7 @@ def main() -> None:
                 # 6. Save the complete result for later scoring.
                 result = {
                     "run_id": run_id,
-                    "case": {
-                        "case_id": case_id,
-                        "question": question,
-                        "as_of_date": case["as_of_date"],
-                        "answerable": case["answerable"],
-                        "expected_answer": case.get("expected_answer"),
-                        "expected_version_keys": case.get(
-                            "expected_version_keys", []
-                        ),
-                        "gold_evidence_ids": case.get(
-                            "gold_evidence_ids", []
-                        ),
-                        "stale_evidence_ids": case["stale_evidence_ids"],
-                    },
+                    "case": case.copy(),
                     "system": {
                         "retrieval_only": args.retrieval_only,
                         "retrieval_method": args.retriever,
