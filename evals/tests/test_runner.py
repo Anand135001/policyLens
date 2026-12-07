@@ -2,7 +2,7 @@ import json
 from datetime import date
 
 from evals.engine.runner import run_benchmark
-from evals.schemas.rag import RAGResponse, RetrievedContext
+from evals.schemas.rag import RAGResponse, RetrievedContext, Citation
 
 
 class FakeRAGAdapter:
@@ -31,6 +31,14 @@ class FakeRAGAdapter:
                     metadata={
                         "section_path": ["Eligibility"],
                     },
+                )
+            ],
+            citations=[
+                Citation(
+                    citation_id="S1",
+                    context_id="chunk-123",
+                    quote="Eligible farmers receive financial assistance.",
+                    metadata={"source": "fake"},
                 )
             ],
             metadata={
@@ -108,3 +116,12 @@ def test_generic_runner_works_with_database_free_adapter(tmp_path):
 
     assert record["generation"]["answer"].startswith("Eligible farmers")
     assert record["system"]["retrieval_method"] == "fake"
+
+    assert record["generation"]["citations"] == [
+        {
+            "citation_id": "S1",
+            "context_id": "chunk-123",
+            "quote": "Eligible farmers receive financial assistance.",
+            "metadata": {"source": "fake"},
+        }
+    ]
