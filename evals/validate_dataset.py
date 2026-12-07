@@ -101,6 +101,94 @@ def check_required(
         )
 
 
+def validate_expected_facts(
+    case: dict,
+    location: str,
+) -> None:
+    """Validate optional structured expected facts."""
+
+    expected_facts = case.get("expected_facts")
+
+    # Unanswerable cases cannot have required answer facts.
+    if not case["answerable"]:
+        if expected_facts not in (None, []):
+            raise DatasetValidationError(
+                f"{location}: Unanswerable cases cannot define "
+                "expected_facts."
+            )
+        return
+
+    # This field is optional for backward compatibility.
+    if expected_facts is None:
+        return
+
+    if not isinstance(expected_facts, list) or not expected_facts:
+        raise DatasetValidationError(
+            f"{location}: expected_facts must be a non-empty list."
+        )
+
+    seen_fact_ids = set()
+
+    for index, fact in enumerate(expected_facts, start=1):
+        fact_location = f"{location}: expected_facts[{index}]"
+
+        if not isinstance(fact, dict):
+            raise DatasetValidationError(
+                f"{fact_location} must be an object."
+            )
+
+        check_required(
+            fact,
+            ["fact_id", "description", "match_any"],
+            fact_location,
+        )
+
+        for field in ["fact_id", "description"]:
+            value = fact[field]
+
+            if not isinstance(value, str) or not value.strip():
+                raise DatasetValidationError(
+                    f"{fact_location}: {field} must be a "
+                    "non-empty string."
+                )
+
+        fact_id = fact["fact_id"].strip().casefold()
+
+        if fact_id in seen_fact_ids:
+            raise DatasetValidationError(
+                f"{fact_location}: Duplicate fact_id: "
+                f"{fact['fact_id']}."
+            )
+
+        seen_fact_ids.add(fact_id)
+
+        match_any = fact["match_any"]
+
+        if not isinstance(match_any, list) or not match_any:
+            raise DatasetValidationError(
+                f"{fact_location}: match_any must be "
+                "a non-empty list."
+            )
+
+        seen_terms = set()
+
+        for term in match_any:
+            if not isinstance(term, str) or not term.strip():
+                raise DatasetValidationError(
+                    f"{fact_location}: match_any must contain "
+                    "only non-empty strings."
+                )
+
+            normalized_term = " ".join(term.split()).casefold()
+
+            if normalized_term in seen_terms:
+                raise DatasetValidationError(
+                    f"{fact_location}: Duplicate match term: {term}."
+                )
+
+            seen_terms.add(normalized_term)    
+
+
 def parse_date(value: str, location: str) -> date:
     if not isinstance(value, str):
         raise DatasetValidationError(
@@ -251,6 +339,8 @@ def validate_dataset():
             raise DatasetValidationError(
                 f"Case {key}: answerable must be boolean."
             )
+
+        validate_expected_facts(case, f"Case {key}")
 
         query_date = parse_date(
             case["as_of_date"],
