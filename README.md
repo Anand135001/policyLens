@@ -331,4 +331,6 @@ Useful endpoints:
 
 ## License
 
-No license information was confirmed during preparation of this README. Add a `LICENSE` file and update this section before presenting the repository as open source.
+Original PolicyLens software in this repository is licensed under the MIT License. See the [LICENSE](LICENSE) file for the full terms.
+
+The MIT License applies to the original software; it does not grant permission to reuse third-party materials included in the benchmark dataset. In particular, the PM-KISAN benchmark contains excerpts from official government documents. Their source information and reuse notice are documented in [DATASET_NOTICES.md](DATASET_NOTICES.md). Check the applicable source terms and obtain any required permission before reproducing or redistributing those excerpts.
