@@ -125,7 +125,79 @@ docker compose up -d db
 
 The Compose service requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in `.env`. The example file supplies local development values; change the password before using the database beyond a disposable local environment.
 
-Starting the container only creates the PostgreSQL service; it does not create the PolicyLens schema or load the PM-KISAN documents. The database-backed API and PolicyLens benchmark require the application schema and relevant document versions to be initialized first. Use the repository's database migration and document-ingestion workflow for a fresh database, then verify the available versions with `--list-versions`.
+### Apply database migrations
+
+PostgreSQL must have the PolicyLens database schema before the API can use it.
+
+Run the Alembic migrations from the API directory:
+
+```powershell
+Push-Location apps/api
+uv run alembic upgrade head
+Pop-Location
+```
+
+Verify the current migration revision:
+
+```powershell
+Push-Location apps/api
+uv run alembic current
+Pop-Location
+```
+
+### Start the API
+
+```powershell
+uv run uvicorn app.main:app --app-dir apps/api --reload
+```
+
+Open the interactive API documentation:
+
+http://127.0.0.1:8000/docs
+
+### Upload and process documents
+
+Use the interactive API documentation to perform these operations:
+
+1. **Create a document**
+
+   `POST /api/v1/documents/`
+
+   Example request:
+
+   ```json
+   {
+     "title": "PM-KISAN Operational Guidelines",
+     "issuing_authority": "Government of India",
+     "document_type": "Operational Guidelines"
+   }
+   ```
+
+2. **Upload a document version**
+
+   `POST /api/v1/documents/{document_id}/versions`
+
+   Upload the PDF using multipart form data. Supply a version label and optionally a source URL.
+
+3. **Parse the document**
+
+   `POST /api/v1/documents/{document_id}/versions/{version_id}/parse`
+
+   Extracts PDF content and creates section-aware chunks.
+
+4. **Generate embeddings**
+
+   `POST /api/v1/documents/{document_id}/versions/{version_id}/embed`
+
+   Generates vector embeddings for the document chunks. A Gemini API key is required.
+
+Ensure the document titles and database version labels match the mappings configured in the benchmark dataset.
+
+### Verify available document versions
+
+```powershell
+uv run python evals/run_benchmark.py --list-versions
+```
 
 ## Quick start: database-free external RAG demo
 
