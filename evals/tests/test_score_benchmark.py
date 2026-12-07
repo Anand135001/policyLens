@@ -7,7 +7,8 @@ def make_result(
     answer="The expected answer [S1].",
     expected_answer="The expected answer",
     chunks=None,
-    generation_status="generated"
+    generation_status="generated",
+    finish_reason="STOP",
 ):
     return {
         "case": {
@@ -24,6 +25,7 @@ def make_result(
         "generation": {
             "status": generation_status,
             "answer": answer,
+            "finish_reason": finish_reason,
         },
         "system": {
             "retrieval_only": False,
@@ -103,3 +105,42 @@ def test_generation_failure_is_not_counted_as_answer_mismatch():
     assert scored["expected_answer_match"] is None
     assert scored["end_to_end_answer_success"] is False
     assert scored["generation_succeeded"] is False
+
+
+def test_normal_stop_marks_generation_complete():
+    result = make_result(finish_reason="STOP")
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["generation_succeeded"] is True
+    assert scored["generation_complete"] is True
+
+
+def test_max_tokens_marks_generation_incomplete():
+    result = make_result(finish_reason="MAX_TOKENS")
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["generation_succeeded"] is True
+    assert scored["generation_complete"] is False
+
+
+def test_openrouter_length_marks_generation_incomplete():
+    result = make_result(finish_reason="length")
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["generation_succeeded"] is True
+    assert scored["generation_complete"] is False
+
+
+def test_failed_generation_has_no_completeness_result():
+    result = make_result(
+        answer="",
+        generation_status="generation_failed",
+    )
+
+    scored = score_case(result, top_k=5)
+
+    assert scored["generation_succeeded"] is False
+    assert scored["generation_complete"] is None

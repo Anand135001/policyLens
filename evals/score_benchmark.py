@@ -195,6 +195,21 @@ def score_case(result: dict, top_k: int) -> dict:
     expected_answer = case.get("expected_answer")
     answerable = case.get("answerable", True)
     generation_status = generation.get("status", "unknown")
+
+    # Measure completeness separately from generation success.
+    # Unknown finish reasons are not assumed to be complete.
+    generation_complete = None
+    if not retrieval_only and generation_status == "generated":
+        finish_reason = generation.get("finish_reason")
+
+        if isinstance(finish_reason, str):
+            finish_reason = finish_reason.strip().casefold()
+
+            if finish_reason == "stop":
+                generation_complete = True
+            elif finish_reason in {"max_tokens", "length"}:
+                generation_complete = False
+
     end_to_end_answer_success = None
 
     if retrieval_only:
@@ -321,6 +336,7 @@ def score_case(result: dict, top_k: int) -> dict:
             None if retrieval_only
             else generation.get("status") == "generated"
         ),
+        "generation_complete": generation_complete,
         "total_ms": result["timing_ms"]["total"],
     }
 
@@ -416,6 +432,7 @@ def main():
         "cases": scored_cases,
         "retrieval_only": retrieval_only,
         "generation_success_rate": rate("generation_succeeded"),
+        "generation_completeness_rate": rate("generation_complete"),
     }
 
     output_path = input_path.with_name(
@@ -449,6 +466,10 @@ def main():
     print(
         "Generation success rate: "
         + format_percentage(summary["generation_success_rate"])
+    )
+    print(
+        "Generation completeness (among successful generations): "
+        + format_percentage(summary["generation_completeness_rate"])
     )
     print(
         "Gold evidence citation coverage: "
