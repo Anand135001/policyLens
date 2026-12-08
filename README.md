@@ -1,8 +1,6 @@
 # PolicyLens
 
-[![PolicyLens CI]
-(https://github.com/Anand135001/policyLens/actions/workflows/ci.yml/badge.svg)]
-(https://github.com/Anand135001/policyLens/actions/workflows/ci.yml)
+[![PolicyLens CI](https://github.com/Anand135001/policyLens/actions/workflows/ci.yml/badge.svg)](https://github.com/Anand135001/policyLens/actions/workflows/ci.yml)
 
 **Evaluate whether a retrieval-augmented generation (RAG) system retrieves the right evidence, respects document versions, and grounds its answers in that evidence.**
 
