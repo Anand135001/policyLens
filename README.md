@@ -1,5 +1,9 @@
 # PolicyLens
 
+[![PolicyLens CI]
+(https://github.com/Anand135001/policyLens/actions/workflows/ci.yml/badge.svg)]
+(https://github.com/Anand135001/policyLens/actions/workflows/ci.yml)
+
 **Evaluate whether a retrieval-augmented generation (RAG) system retrieves the right evidence, respects document versions, and grounds its answers in that evidence.**
 
 PolicyLens is a prototype evaluation framework for RAG applications that work with documents that change over time. It separates the evaluation engine from the RAG application being evaluated: an application connects through a small adapter contract and returns a standardized answer, retrieved passages, citations, and metadata.
