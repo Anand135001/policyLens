@@ -1,0 +1,63 @@
+name: PolicyLens CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18-bookworm
+        env:
+          POSTGRES_USER: policylens
+          POSTGRES_PASSWORD: policylens
+          POSTGRES_DB: policylens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U policylens -d policylens"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: policylens
+      POSTGRES_PASSWORD: policylens
+      POSTGRES_DB: policylens
+      POLICYLENS_ENVIRONMENT: testing
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Apply database migrations
+        working-directory: apps/api
+        run: uv run alembic upgrade head
+
+      - name: Run tests
+        run: uv run python -m pytest -q
+
+      - name: Validate benchmark dataset
+        run: uv run python evals/validate_dataset.py
