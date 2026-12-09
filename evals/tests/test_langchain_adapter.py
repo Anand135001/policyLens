@@ -1,7 +1,6 @@
 from datetime import date
 from types import SimpleNamespace
 
-from evals.adapters.base import RAGAdapter
 from examples.langchain_rag.adapter import LangChainRAGAdapter
 from evals.schemas.rag import RAGRequest
 
@@ -57,7 +56,8 @@ def test_langchain_adapter_implements_policy_lens_protocol():
     application = FakeLangChainApplication(make_result())
     adapter = LangChainRAGAdapter(application)
 
-    assert isinstance(adapter, RAGAdapter)
+    # The evaluator's Protocol is structural but not runtime_checkable.
+    assert callable(getattr(adapter, "query", None))
 
 
 def test_adapter_maps_context_metadata_and_citations():
