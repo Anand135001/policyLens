@@ -245,6 +245,14 @@ def run_benchmark(
 
             if generation_error:
                 print(f"  Generation failed: {generation_error}")
+                provider_error = response.metadata.get("provider_error") or {}
+                if provider_error:
+                    print(
+                        "  Provider diagnostics: "
+                        f"category={provider_error.get('category')}, "
+                        f"HTTP={provider_error.get('http_status_code')}, "
+                        f"suggested_wait={provider_error.get('suggested_retry_delay_seconds')}s"
+                    )
 
             total_ms = (
                 time.perf_counter() - total_start
@@ -287,6 +295,13 @@ def run_benchmark(
                     "provider_attempts": response.metadata.get(
                         "provider_attempts", []
                     ),
+                    "provider_request_attempts": response.metadata.get(
+                        "provider_request_attempts"
+                    ),
+                    "provider_retry_policy": response.metadata.get(
+                        "provider_retry_policy"
+                    ),
+                    "provider_error": response.metadata.get("provider_error"),
                     "error": generation_error,
                 },
                 "timing_ms": {
