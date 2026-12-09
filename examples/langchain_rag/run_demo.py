@@ -45,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run only the first N demo cases.",
     )
     parser.add_argument(
+        "--request-timeout",
+        type=float,
+        default=float(os.getenv("LANGCHAIN_REQUEST_TIMEOUT_SECONDS", "120")),
+        help="Maximum seconds for one Gemini generation request (default: 120).",
+    )
+    parser.add_argument(
         "--minimum-similarity",
         type=float,
         default=float(os.getenv("LANGCHAIN_MINIMUM_SIMILARITY", "0.15")),
@@ -63,6 +69,8 @@ def main() -> None:
         parser.error("--top-k must be at least 1.")
     if args.limit_cases is not None and args.limit_cases < 1:
         parser.error("--limit-cases must be at least 1.")
+    if args.request_timeout <= 0:
+        parser.error("--request-timeout must be greater than 0.")
     if not 0.0 <= args.minimum_similarity <= 1.0:
         parser.error("--minimum-similarity must be between 0 and 1.")
 
@@ -90,6 +98,7 @@ def main() -> None:
         generate_answers=not args.retrieval_only,
         top_k=args.top_k,
         minimum_similarity=args.minimum_similarity,
+        request_timeout_seconds=args.request_timeout,
     )
 
     adapter = LangChainRAGAdapter(
@@ -113,6 +122,8 @@ def main() -> None:
         + ("disabled (retrieval-only)" if args.retrieval_only else chat_model_name)
     )
     print("Temporal version selection: enabled")
+    print("SDK automatic retries: disabled for diagnostics (one request)")
+    print(f"Generation request timeout: {args.request_timeout:.0f}s")
     print("========================================\n")
 
     run_benchmark(
@@ -133,6 +144,8 @@ def main() -> None:
             "top_k": args.top_k,
             "temporal_filter_applied": True,
             "minimum_similarity": args.minimum_similarity,
+            "provider_retry_policy": "single_attempt_diagnostic",
+            "generation_request_timeout_seconds": args.request_timeout,
             "dataset": "synthetic_employee_handbook_demo",
         },
     )
