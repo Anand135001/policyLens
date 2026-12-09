@@ -53,6 +53,7 @@ Optional model settings:
 LANGCHAIN_EMBEDDING_MODEL=gemini-embedding-2
 LANGCHAIN_CHAT_MODEL=gemini-3.8-flash
 LANGCHAIN_MINIMUM_SIMILARITY=0.15
+LANGCHAIN_REQUEST_TIMEOUT_SECONDS=120
 ~~~
 
 The defaults use Gemini Embedding 2 and Gemini 3.8 Flash. You can override the model IDs with environment variables if your account does not have access to those models.
@@ -100,6 +101,14 @@ Replace the placeholder with the path printed by the benchmark command.
 5. Gemini generates an answer using only the returned passages and is instructed to cite them as `[S1]`, `[S2]`, and so on.
 6. The adapter maps each returned passage into `RetrievedContext` and resolves each answer citation to the matching context ID.
 7. PolicyLens's generic runner matches the passages against the demo's annotated evidence and writes JSONL results. The existing scorer calculates the benchmark metrics.
+
+## Gemini request diagnostics
+
+The demo configures the chat model with `thinking_level="low"`, one SDK request attempt (`max_retries=1` in `langchain-google-genai` 4.5.4), and a 120-second request timeout by default. In this connector version, setting `max_retries=1` disables the SDK's automatic retry loop; this is intentional for the diagnostic demo so a quota response is surfaced instead of being hidden behind repeated waits. The timeout can be changed with `LANGCHAIN_REQUEST_TIMEOUT_SECONDS` or `--request-timeout`.
+
+When Gemini returns a recognizable error, the benchmark result records the error category, HTTP status code, whether the error is generally retryable, and any `retry_delay` hint included by the provider. The example does not automatically sleep and retry: after a 429 response, wait for the suggested interval (or the time shown by Google) before running it again. This keeps benchmark timing interpretable and avoids repeatedly hitting a known quota limit.
+
+This one-attempt policy is intended for debugging the integration, not as a universal production retry policy. A production deployment should implement a bounded retry policy that respects the provider's suggested delay and an overall time budget.
 
 ## Important limitations
 
