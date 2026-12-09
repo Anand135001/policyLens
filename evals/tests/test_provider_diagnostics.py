@@ -32,3 +32,17 @@ def test_unknown_error_does_not_invent_a_status_code():
     assert result["http_status_code"] is None
     assert result["category"] == "unknown_provider_error"
     assert result["suggested_retry_delay_seconds"] is None
+
+
+def test_parses_google_retry_info_duration():
+    error = RuntimeError(
+        "429 RESOURCE_EXHAUSTED: "
+        "'RetryInfo': {'retryDelay': '46714s'}"
+    )
+
+    result = describe_provider_error(error)
+
+    assert result["http_status_code"] == 429
+    assert result["category"] == "rate_limit"
+    assert result["retryable"] is True
+    assert result["suggested_retry_delay_seconds"] == 46714.0

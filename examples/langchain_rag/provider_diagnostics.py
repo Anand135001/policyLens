@@ -15,7 +15,10 @@ _RETRY_DELAY_PATTERN = re.compile(
     r"(?:\s+nanos:\s*(\d+))?",
     re.IGNORECASE,
 )
-
+_RETRY_DELAY_DURATION_PATTERN = re.compile(
+    r"\bretryDelay\b\s*['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s\b",
+    re.IGNORECASE,
+)
 
 def describe_provider_error(error: BaseException) -> dict[str, Any]:
     """Extract safe, structured diagnostics from a provider exception.
@@ -50,11 +53,23 @@ def describe_provider_error(error: BaseException) -> dict[str, Any]:
         status_code = int(match.group(1)) if match else None
 
     retry_delay_seconds = None
+
+    # Format 1: retry_delay { seconds: 10 nanos: 500000000 }
     delay_match = _RETRY_DELAY_PATTERN.search(combined_message)
+
     if delay_match:
         seconds = int(delay_match.group(1))
         nanos = int(delay_match.group(2) or 0)
         retry_delay_seconds = seconds + nanos / 1_000_000_000
+
+    else:
+        # Format 2: 'retryDelay': '46714s'
+        duration_match = _RETRY_DELAY_DURATION_PATTERN.search(
+            combined_message
+        )
+
+        if duration_match:
+            retry_delay_seconds = float(duration_match.group(1))
 
     if status_code == 429:
         category = "rate_limit"
