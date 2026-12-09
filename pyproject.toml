@@ -19,6 +19,12 @@ dependencies = [
     "httpx>=0.28.1",
 ]
 
+[project.optional-dependencies]
+langchain = [
+    "langchain-core>=1.9.2",
+    "langchain-google-genai>=4.5.4",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0,<10.0",

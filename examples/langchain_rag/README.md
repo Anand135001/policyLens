@@ -25,13 +25,13 @@ This is an integration example, not a production RAG service or a meaningful com
 
 ## Install the optional LangChain dependencies
 
-From the PolicyLens repository root, add the LangChain packages to an optional dependency extra:
+From the PolicyLens repository root, install the development and optional LangChain dependencies:
 
-~~~powershell
-uv add --optional langchain langchain-core langchain-google-genai
-~~~
+```powershell
+uv sync --group dev --extra langchain
+```
 
-This updates `pyproject.toml` and `uv.lock`. Review those dependency changes before committing them. Then synchronize the environment:
+The LangChain dependencies are declared as an optional extra in `pyproject.toml`. The core PolicyLens installation does not require these packages.
 
 ~~~powershell
 uv sync --group dev --extra langchain
