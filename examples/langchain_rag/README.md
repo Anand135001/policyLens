@@ -1,17 +1,17 @@
 # LangChain RAG integration demo
 
-This example is a separate RAG application built with LangChain. It connects to the generic PolicyLens benchmark runner through \`LangChainRAGAdapter\`.
+This example is a separate RAG application built with LangChain. It connects to the generic PolicyLens benchmark runner through `LangChainRAGAdapter`.
 
 It is deliberately isolated from the PostgreSQL-backed PolicyLens application. It does not import PolicyLens API services or read the PolicyLens database.
 
 ## What is included
 
-- LangChain \`Document\` objects to represent source passages and metadata.
-- LangChain \`InMemoryVectorStore\` for vector similarity retrieval.
-- Gemini embeddings through \`GoogleGenerativeAIEmbeddings\`.
-- A LangChain prompt/model chain using \`ChatPromptTemplate\` and \`ChatGoogleGenerativeAI\`.
-- Version-aware retrieval: for each document, the app selects the newest revision available on the case's \`as_of_date\`.
-- A PolicyLens adapter that maps passages, version metadata, answers and \`[S1]\` citations into \`RAGResponse\`.
+- LangChain `Document` objects to represent source passages and metadata.
+- LangChain `InMemoryVectorStore` for vector similarity retrieval.
+- Gemini embeddings through `GoogleGenerativeAIEmbeddings`.
+- A LangChain prompt/model chain using `ChatPromptTemplate` and `ChatGoogleGenerativeAI`.
+- Version-aware retrieval: for each document, the app selects the newest revision available on the case's `as_of_date`.
+- A PolicyLens adapter that maps passages, version metadata, answers and `[S1]` citations into `RAGResponse`.
 - A small synthetic employee-handbook benchmark with four cases, including an unanswerable question and two handbook revisions.
 
 This is an integration example, not a production RAG service or a meaningful comparison benchmark.
@@ -31,7 +31,7 @@ From the PolicyLens repository root, add the LangChain packages to an optional d
 uv add --optional langchain langchain-core langchain-google-genai
 ~~~
 
-This updates \`pyproject.toml\` and \`uv.lock\`. Review those dependency changes before committing them. Then synchronize the environment:
+This updates `pyproject.toml` and `uv.lock`. Review those dependency changes before committing them. Then synchronize the environment:
 
 ~~~powershell
 uv sync --group dev --extra langchain
@@ -39,13 +39,13 @@ uv sync --group dev --extra langchain
 
 ## Configure Gemini
 
-The demo loads the repository-root \`.env\` file. Add this line to the existing file:
+The demo loads the repository-root `.env` file. Add this line to the existing file:
 
 ~~~dotenv
 GEMINI_API_KEY=your_gemini_api_key
 ~~~
 
-Do not paste your real API key into source code or commit \`.env\`.
+Do not paste your real API key into source code or commit `.env`.
 
 Optional model settings:
 
@@ -81,7 +81,7 @@ uv run python -m examples.langchain_rag.run_demo --limit-cases 1
 uv run python -m examples.langchain_rag.run_demo --minimum-similarity 0.20
 ~~~
 
-The benchmark runner prints the generated JSONL path and the exact scoring command. The output file is saved under \`evals/runs/\`.
+The benchmark runner prints the generated JSONL path and the exact scoring command. The output file is saved under `evals/runs/`.
 
 Score the generated run:
 
@@ -93,18 +93,18 @@ Replace the placeholder with the path printed by the benchmark command.
 
 ## How the connection works
 
-1. PolicyLens sends a standardized \`RAGRequest\` to \`LangChainRAGAdapter\`.
+1. PolicyLens sends a standardized `RAGRequest` to `LangChainRAGAdapter`.
 2. The adapter calls the independent LangChain application.
 3. LangChain retrieves passages from its in-memory vector store.
-4. The application filters out revisions that were not available on the question's \`as_of_date\`.
-5. Gemini generates an answer using only the returned passages and is instructed to cite them as \`[S1]\`, \`[S2]\`, and so on.
-6. The adapter maps each returned passage into \`RetrievedContext\` and resolves each answer citation to the matching context ID.
+4. The application filters out revisions that were not available on the question's `as_of_date`.
+5. Gemini generates an answer using only the returned passages and is instructed to cite them as `[S1]`, `[S2]`, and so on.
+6. The adapter maps each returned passage into `RetrievedContext` and resolves each answer citation to the matching context ID.
 7. PolicyLens's generic runner matches the passages against the demo's annotated evidence and writes JSONL results. The existing scorer calculates the benchmark metrics.
 
 ## Important limitations
 
 - The employee-handbook corpus is synthetic and tiny. It exists only to exercise the integration.
-- \`InMemoryVectorStore\` is volatile: data is rebuilt at application startup and is not persisted.
+- `InMemoryVectorStore` is volatile: data is rebuilt at application startup and is not persisted.
 - The example uses a similarity threshold and a simple latest-revision rule suitable for this fixture; production version policies may be more complicated.
 - The example's answer evaluation uses PolicyLens's existing expected-answer phrase matching. Citation coverage does not prove that every answer claim is logically entailed by its citation.
 - Gemini API latency, availability, quotas and model behavior affect end-to-end results.
