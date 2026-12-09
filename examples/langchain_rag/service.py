@@ -12,6 +12,8 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.vectorstores import InMemoryVectorStore
 
+from examples.langchain_rag.provider_diagnostics import describe_provider_error
+
 
 ABSTENTION_MESSAGE = (
     "I couldn't find sufficient evidence in the supplied handbook passages "
@@ -40,6 +42,8 @@ class LangChainQueryResult:
     model: str | None = None
     finish_reason: str | None = None
     error: str | None = None
+    request_attempts: int = 0
+    provider_error: dict[str, Any] | None = None
 
 
 class LangChainRAGApplication:
@@ -113,12 +117,15 @@ class LangChainRAGApplication:
         generate_answers: bool = True,
         top_k: int = 2,
         minimum_similarity: float = 0.15,
+        request_timeout_seconds: float = 120.0,
     ) -> "LangChainRAGApplication":
         """Create the app with LangChain's Gemini embedding and chat adapters."""
         if not api_key:
             raise ValueError(
                 "A Gemini API key is required. Set GEMINI_API_KEY in .env."
             )
+        if request_timeout_seconds <= 0:
+            raise ValueError("request_timeout_seconds must be greater than 0.")
 
         try:
             from langchain_google_genai import (
@@ -141,7 +148,12 @@ class LangChainRAGApplication:
             chat_model = ChatGoogleGenerativeAI(
                 model=chat_model_name,
                 api_key=api_key,
-                temperature=0,
+                thinking_level="low",
+                # langchain-google-genai 4.5.4 passes this through as the
+                # Google SDK's total-attempt count. One disables hidden retries
+                # so a 429 response is surfaced and recorded by PolicyLens.
+                max_retries=1,
+                timeout=request_timeout_seconds,
             )
 
         return cls(
@@ -250,6 +262,7 @@ class LangChainRAGApplication:
                 generation_status="skipped_retrieval_only",
                 retrieval_ms=retrieval_ms,
                 generation_ms=None,
+                request_attempts=0,
             )
 
         if not hits:
@@ -259,6 +272,7 @@ class LangChainRAGApplication:
                 generation_status="abstained_no_retrieved_chunks",
                 retrieval_ms=retrieval_ms,
                 generation_ms=0.0,
+                request_attempts=0,
             )
 
         if self._generation_chain is None:
@@ -269,6 +283,7 @@ class LangChainRAGApplication:
                 retrieval_ms=retrieval_ms,
                 generation_ms=0.0,
                 error="No chat model was configured for answer generation.",
+                request_attempts=0,
             )
 
         generation_start = time.perf_counter()
@@ -312,6 +327,7 @@ class LangChainRAGApplication:
                     or getattr(self._chat_model, "model", None)
                 ),
                 finish_reason=finish_reason,
+                request_attempts=1,
             )
 
         except Exception as exc:
@@ -324,4 +340,6 @@ class LangChainRAGApplication:
                 provider="google_genai",
                 model=getattr(self._chat_model, "model", None),
                 error=f"{type(exc).__name__}: {exc}",
+                request_attempts=1,
+                provider_error=describe_provider_error(exc),
             )
