@@ -1,0 +1,1 @@
+"""LangChain RAG application used to demonstrate PolicyLens integration."""
