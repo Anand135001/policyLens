@@ -110,10 +110,14 @@ class LangChainRAGAdapter:
             "provider": result.provider,
             "model": result.model,
             "finish_reason": result.finish_reason,
+            "provider_request_attempts": result.request_attempts,
+            "provider_retry_policy": "single_attempt_diagnostic",
         }
 
         if result.error:
             response_metadata["error"] = result.error
+        if result.provider_error:
+            response_metadata["provider_error"] = result.provider_error
         if unresolved_citations:
             response_metadata["unresolved_citations"] = unresolved_citations
 
