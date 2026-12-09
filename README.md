@@ -223,6 +223,12 @@ uv run python evals/score_benchmark.py --input evals/runs/external_rag_demo_<run
 
 The example contains four annotated cases: three answerable questions and one unanswerable question. It runs in retrieval-only mode, so answer-generation and citation-quality metrics are reported as unavailable. Its tiny toy corpus is an integration example, **not evidence of general RAG quality or a meaningful production benchmark**.
 
+## LangChain integration example
+
+A separate LangChain RAG application can be connected to the generic evaluation engine. It uses an in-memory vector store, Gemini embeddings, optional Gemini answer generation, temporal document-version selection, and a small synthetic benchmark.
+
+See [the LangChain integration guide](examples/langchain_rag/README.md) for installation and run instructions. This is an integration demonstration, not a production system or part of the PM-KISAN benchmark.
+
 ## Run the PolicyLens benchmark
 
 These commands use the PolicyLens adapter and therefore require a working PostgreSQL database containing the expected document versions and benchmark corpus data.

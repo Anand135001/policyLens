@@ -437,6 +437,18 @@ def score_case(result: dict, top_k: int) -> dict:
             else generation.get("status") == "generated"
         ),
         "generation_complete": generation_complete,
+        "provider_request_attempts": generation.get("provider_request_attempts"),
+        "provider_retry_policy": generation.get("provider_retry_policy"),
+        "provider_error": generation.get("provider_error"),
+        "provider_error_category": (
+            generation.get("provider_error") or {}
+        ).get("category"),
+        "provider_http_status_code": (
+            generation.get("provider_error") or {}
+        ).get("http_status_code"),
+        "provider_suggested_retry_delay_seconds": (
+            generation.get("provider_error") or {}
+        ).get("suggested_retry_delay_seconds"),
         "total_ms": result["timing_ms"]["total"],
         "expected_fact_count": expected_fact_count,
         "matched_expected_fact_count": (
@@ -574,6 +586,13 @@ def main():
         "retrieval_only": retrieval_only,
         "generation_success_rate": rate("generation_succeeded"),
         "generation_completeness_rate": rate("generation_complete"),
+        "provider_error_case_count": sum(
+            1 for item in scored_cases if item["provider_error"] is not None
+        ),
+        "provider_rate_limit_case_count": sum(
+            1 for item in scored_cases
+            if item["provider_error_category"] == "rate_limit"
+        ),
         "expected_fact_case_count": len(evaluated_fact_cases),
         "expected_fact_count": total_expected_facts,
         "matched_expected_fact_count": matched_expected_facts,
@@ -612,6 +631,8 @@ def main():
         "Generation success rate: "
         + format_percentage(summary["generation_success_rate"])
     )
+    print(f"Provider error cases: {summary['provider_error_case_count']}")
+    print(f"Provider rate-limit cases: {summary['provider_rate_limit_case_count']}")
     print(
         "Non-truncated generation rate: "
         + format_percentage(summary["generation_completeness_rate"])
