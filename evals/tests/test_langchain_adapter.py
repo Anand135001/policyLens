@@ -49,6 +49,8 @@ def make_result(answer="The allowance is 20 days [S1]."):
         model="gemini-test-model",
         finish_reason="stop",
         error=None,
+        request_attempts=1,
+        provider_error=None,
     )
 
 
@@ -95,6 +97,8 @@ def test_adapter_maps_context_metadata_and_citations():
     assert response.citations[0].citation_id == "S1"
     assert response.citations[0].context_id == context.context_id
     assert response.metadata["generation_status"] == "generated"
+    assert response.metadata["provider_request_attempts"] == 1
+    assert response.metadata["provider_retry_policy"] == "single_attempt_diagnostic"
 
 
 def test_retrieval_only_mode_does_not_request_answer_generation():
@@ -129,3 +133,27 @@ def test_adapter_records_citation_labels_that_do_not_resolve():
 
     assert response.citations == []
     assert response.metadata["unresolved_citations"] == ["S2"]
+
+
+def test_adapter_preserves_provider_error_diagnostics():
+    result = make_result()
+    result.generation_status = "generation_failed"
+    result.answer = ""
+    result.error = "GoogleRateLimitError: HTTP 429 RESOURCE_EXHAUSTED"
+    result.provider_error = {
+        "error_type": "GoogleRateLimitError",
+        "http_status_code": 429,
+        "category": "rate_limit",
+        "retryable": True,
+        "suggested_retry_delay_seconds": 30.0,
+    }
+    application = FakeLangChainApplication(result)
+    adapter = LangChainRAGAdapter(application)
+
+    response = adapter.query(
+        RAGRequest(question="How many annual leave days?", as_of_date=date(2024, 6, 1))
+    )
+
+    assert response.metadata["provider_error"]["http_status_code"] == 429
+    assert response.metadata["provider_error"]["category"] == "rate_limit"
+    assert response.metadata["provider_request_attempts"] == 1
