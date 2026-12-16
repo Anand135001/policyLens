@@ -126,3 +126,29 @@ export function embedDocumentVersion(
     { method: "POST" },
   );
 }
+
+export interface AskSource {
+  citation: string;
+  document_title: string;
+  version_label: string | null;
+  pages: number[];
+  section: string[];
+  content: string;
+}
+
+export interface AskResponse {
+  question: string;
+  answer: string;
+  sources: AskSource[];
+}
+
+export function askDocuments(payload: {
+  query: string;
+  version_id?: string;
+  top_k: number;
+}) {
+  return apiRequest<AskResponse>("/documents/ask", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

@@ -1,4 +1,7 @@
 import DocumentsPage from "./pages/Documents";
+import RAGPlaygroundPage from "./pages/RAGPlayground";
+
+
 import {
   Activity,
   ArrowUpRight,
@@ -419,14 +422,7 @@ function WorkspaceLayout() {
             
             <Route
               path="/playground"
-              element={
-                <PlaceholderPage
-                  title="RAG Playground"
-                  description="Ask questions against your documents and inspect the evidence behind every answer."
-                  icon={MessageSquare}
-                  endpoint="/api/v1/documents/ask"
-                />
-              }
+              element={<RAGPlaygroundPage />}
             />
 
             <Route
