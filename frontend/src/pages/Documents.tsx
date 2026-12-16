@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import DocumentVersions from  "../components/documents/DocumentVersions" 
@@ -28,7 +28,7 @@ function DocumentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);   
 
   const [form, setForm] = useState({
     title: "",
@@ -36,10 +36,34 @@ function DocumentsPage() {
     document_type: "",
   });
 
-  const loadDocuments = useCallback(async () => {
+  useEffect(() => {
+    let ignore = false;
+  
+    getDocuments()
+      .then((data) => {
+        if (!ignore) {
+          setDocuments(data);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load documents.",
+          );
+        }
+      })
+      .finally(() => {if (!ignore) { setLoading(false); }
+      });
+    return () => { ignore = true; };
+  }, []);
+
+  async function handleRefresh() {
     setLoading(true);
     setError(null);
-
+  
     try {
       const data = await getDocuments();
       setDocuments(data);
@@ -52,11 +76,7 @@ function DocumentsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    void loadDocuments();
-  }, [loadDocuments]);
+  }
 
   const filteredDocuments = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -194,7 +214,7 @@ function DocumentsPage() {
                 <input
                   required
                   maxLength={500}
-                  placeholder="e.g. PM-KISAN Operational Guidelines"
+                  placeholder="e.g. Employee Handbook"
                   value={form.title}
                   onChange={(event) =>
                     setForm({
@@ -277,7 +297,7 @@ function DocumentsPage() {
 
           <button
             className="refresh-button"
-            onClick={() => void loadDocuments()}
+            onClick={() => void handleRefresh()}
             disabled={loading}
           >
             <RefreshCw
