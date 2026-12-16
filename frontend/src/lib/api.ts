@@ -152,3 +152,44 @@ export function askDocuments(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export interface CompareSource {
+  source_id: string;
+  document_title: string;
+  pages: number[];
+  section: string[];
+}
+
+export type CompareVersionsResponse =
+  | {
+      status: "completed";
+      question: string;
+      older_version: string | null;
+      newer_version: string | null;
+      comparison: string;
+      older_sources: CompareSource[];
+      newer_sources: CompareSource[];
+    }
+  | {
+      status: "insufficient_evidence";
+      message: string;
+      older_version: string | null;
+      newer_version: string | null;
+      older_sources: CompareSource[];
+      newer_sources: CompareSource[];
+    };
+
+export function compareDocumentVersions(payload: {
+  query: string;
+  older_version_id: string;
+  newer_version_id: string;
+  top_k: number;
+}) {
+  return apiRequest<CompareVersionsResponse>(
+    "/documents/compare-versions",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}

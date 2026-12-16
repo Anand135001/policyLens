@@ -1,5 +1,6 @@
 import DocumentsPage from "./pages/Documents";
 import RAGPlaygroundPage from "./pages/RAGPlayground";
+import VersionComparisonPage from "./pages/VersionComparison";
 
 
 import {
@@ -427,14 +428,7 @@ function WorkspaceLayout() {
 
             <Route
               path="/versions"
-              element={
-                <PlaceholderPage
-                  title="Version comparison"
-                  description="Compare document revisions and understand how policy changes affect retrieved answers."
-                  icon={GitCompareArrows}
-                  endpoint="/api/v1/documents/compare-versions"
-                />
-              }
+              element={<VersionComparisonPage />}
             />
 
             <Route
