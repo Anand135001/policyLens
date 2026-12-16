@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-
+import ReactMarkdown from "react-markdown";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -438,8 +438,10 @@ function VersionComparisonPage() {
                 </div>
               </div>
 
-              <div className="playground-answer-text">
-                {result.comparison}
+              <div className="playground-answer-text comparison-markdown">
+                <ReactMarkdown>
+                  {result.comparison}
+                </ReactMarkdown>
               </div>
             </article>
           ) : (

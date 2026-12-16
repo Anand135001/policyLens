@@ -2142,3 +2142,41 @@ button {
     padding: 15px;
   }
 }
+
+.comparison-markdown h1,
+.comparison-markdown h2,
+.comparison-markdown h3 {
+  color: #34415a;
+  margin: 22px 0 10px;
+  line-height: 1.5;
+}
+
+.comparison-markdown h3 {
+  font-size: 13px;
+}
+
+.comparison-markdown p {
+  margin: 10px 0;
+}
+
+.comparison-markdown ul,
+.comparison-markdown ol {
+  padding-left: 23px;
+  margin: 10px 0;
+}
+
+.comparison-markdown li {
+  margin: 6px 0;
+}
+
+.comparison-markdown strong {
+  color: #29364d;
+  font-weight: 700;
+}
+
+.comparison-markdown h1:first-child,
+.comparison-markdown h2:first-child,
+.comparison-markdown h3:first-child,
+.comparison-markdown p:first-child {
+  margin-top: 0;
+}
