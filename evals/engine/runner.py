@@ -303,6 +303,10 @@ def run_benchmark(
                     ),
                     "provider_error": response.metadata.get("provider_error"),
                     "error": generation_error,
+                    "prompt_token_count": response.metadata.get("prompt_token_count"),
+                    "candidates_token_count": response.metadata.get("candidates_token_count"),
+                    "thoughts_token_count": response.metadata.get("thoughts_token_count"),
+                    "total_token_count": response.metadata.get("total_token_count"),
                 },
                 "timing_ms": {
                     "retrieval": rounded(retrieval_ms, 2),

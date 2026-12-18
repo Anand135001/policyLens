@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import date
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 
 def load_results(path: Path) -> list[dict]:
@@ -158,6 +158,212 @@ def average(values: list[float]):
     return mean(values) if values else None
 
 
+def _as_int(value) -> int | None:
+    """Convert a diagnostic value to int without raising."""
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_provider_attempts(raw_attempts) -> list[dict]:
+    """
+    Normalize provider attempts from historical and current JSONL shapes.
+
+    Current format: [{"provider": "gemini", ...}]
+    Legacy singleton format: {"provider": "gemini", ...}
+
+    Iterating over a singleton dict directly iterates over its string keys,
+    silently discarding the actual provider attempt.
+    """
+    if raw_attempts is None:
+        return []
+
+    if isinstance(raw_attempts, dict):
+        if any(
+            key in raw_attempts
+            for key in ("provider", "model", "status", "error", "duration_ms")
+        ):
+            candidates = [raw_attempts]
+        else:
+            candidates = list(raw_attempts.values())
+    elif isinstance(raw_attempts, (list, tuple)):
+        candidates = list(raw_attempts)
+    else:
+        return []
+
+    return [dict(item) for item in candidates if isinstance(item, dict)]
+
+
+def extract_token_usage(generation: dict) -> dict:
+    """Normalize token usage from Gemini and OpenAI-compatible metadata."""
+    usage = generation.get("usage") or generation.get("usage_metadata") or {}
+    if not isinstance(usage, dict):
+        usage = {}
+
+    completion_details = usage.get("completion_tokens_details") or {}
+    if not isinstance(completion_details, dict):
+        completion_details = {}
+
+    def first_present(*values):
+        for value in values:
+            if value is not None:
+                return _as_int(value)
+        return None
+
+    return {
+        "prompt_token_count": first_present(
+            generation.get("prompt_token_count"),
+            usage.get("prompt_token_count"),
+            usage.get("prompt_tokens"),
+        ),
+        "candidates_token_count": first_present(
+            generation.get("candidates_token_count"),
+            usage.get("candidates_token_count"),
+            usage.get("completion_tokens"),
+        ),
+        "thoughts_token_count": first_present(
+            generation.get("thoughts_token_count"),
+            usage.get("thoughts_token_count"),
+            completion_details.get("reasoning_tokens"),
+        ),
+        "total_token_count": first_present(
+            generation.get("total_token_count"),
+            usage.get("total_token_count"),
+            usage.get("total_tokens"),
+        ),
+    }
+
+
+def classify_provider_attempt(attempt: dict) -> str:
+    """Normalize provider failure categories across old and new JSONL files."""
+    status_code = _as_int(attempt.get("http_status_code"))
+    provider_error_code = _as_int(attempt.get("provider_error_code"))
+    details = " ".join(
+        str(attempt.get(field) or "")
+        for field in (
+            "error_type", "error", "provider_error_message",
+            "provider_error_type", "provider_code",
+        )
+    ).casefold()
+    explicit_category = str(attempt.get("error_category") or "").casefold()
+
+    # Explicit 429 signals and common provider messages take priority.
+    if (
+        status_code == 429
+        or provider_error_code == 429
+        or "resource_exhausted" in details
+        or "rate limit" in details
+        or "rate_limit" in details
+        or "too many requests" in details
+        or re.search(r"\b429\b", details)
+    ):
+        return "rate_limit"
+
+    if status_code in {408, 504} or provider_error_code in {408, 504}:
+        return "timeout"
+    if status_code in {401, 403} or provider_error_code in {401, 403}:
+        return "authentication"
+    if (
+        (status_code is not None and 500 <= status_code <= 599)
+        or (provider_error_code is not None and 500 <= provider_error_code <= 599)
+        or re.search(r"\b5\d{2}\b", details)
+        or "servererror" in details
+        or "server error" in details
+        or "unavailable" in details
+    ):
+        return "server_error"
+
+    if "timeout" in details or "deadline_exceeded" in details:
+        return "timeout"
+    if "connecterror" in details or "connectionerror" in details:
+        return "connection_error"
+    if "empty response" in details or "empty_response" in details:
+        return "empty_response"
+    if "empty_choices" in details or "no completion choices" in details:
+        return "empty_choices"
+    if "invalid json" in details or "invalid_json" in details:
+        return "invalid_json"
+    if "reasoning_budget_exhausted" in details:
+        return "reasoning_budget_exhausted"
+    if "output_budget_exhausted" in details:
+        return "output_budget_exhausted"
+
+    return explicit_category or "unknown"
+
+
+def _percentile(values: list[float], percentile: float) -> float | None:
+    """Return a nearest-rank percentile without requiring NumPy."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, int(percentile * len(ordered) + 0.999999) - 1))
+    return ordered[index]
+
+
+def summarize_provider_attempts(scored_cases: list[dict]) -> dict:
+    """Build aggregate and per-provider reliability and latency metrics."""
+    attempts = [
+        attempt
+        for case in scored_cases
+        for attempt in case.get("provider_attempts", [])
+    ]
+
+    by_provider: dict[str, list[dict]] = {}
+    for attempt in attempts:
+        name = str(attempt.get("provider") or "unknown")
+        by_provider.setdefault(name, []).append(attempt)
+
+    def durations(items: list[dict]) -> list[float]:
+        return [
+            float(item["duration_ms"])
+            for item in items
+            if isinstance(item.get("duration_ms"), (int, float))
+            and item["duration_ms"] >= 0
+        ]
+
+    per_provider = {}
+    for name, items in sorted(by_provider.items()):
+        succeeded = [item for item in items if str(item.get("status", "")).casefold() == "success"]
+        failed = [item for item in items if str(item.get("status", "")).casefold() == "failed"]
+        times = durations(items)
+        categories = {}
+        for item in failed:
+            category = item.get("error_category") or "unknown"
+            categories[category] = categories.get(category, 0) + 1
+
+        per_provider[name] = {
+            "attempt_count": len(items),
+            "success_count": len(succeeded),
+            "failure_count": len(failed),
+            "success_rate": len(succeeded) / len(items) if items else None,
+            "average_duration_ms": average(times),
+            "median_duration_ms": median(times) if times else None,
+            "p95_duration_ms": _percentile(times, 0.95),
+            "failure_category_counts": categories,
+        }
+
+    failed_attempts = [item for item in attempts if str(item.get("status", "")).casefold() == "failed"]
+    successful_attempts = [item for item in attempts if str(item.get("status", "")).casefold() == "success"]
+    all_times = durations(attempts)
+    category_counts = {}
+    for item in failed_attempts:
+        category = item.get("error_category") or "unknown"
+        category_counts[category] = category_counts.get(category, 0) + 1
+
+    return {
+        "attempt_count": len(attempts),
+        "success_count": len(successful_attempts),
+        "failure_count": len(failed_attempts),
+        "success_rate": len(successful_attempts) / len(attempts) if attempts else None,
+        "average_duration_ms": average(all_times),
+        "median_duration_ms": median(all_times) if all_times else None,
+        "p95_duration_ms": _percentile(all_times, 0.95),
+        "failure_category_counts": category_counts,
+        "by_provider": per_provider,
+    }
+
+
 def score_case(result: dict, top_k: int) -> dict:
     case = result["case"]
     retrieval = result["retrieval"]
@@ -231,6 +437,76 @@ def score_case(result: dict, top_k: int) -> dict:
     expected_answer = case.get("expected_answer")
     answerable = case.get("answerable", True)
     generation_status = generation.get("status", "unknown")
+
+    # Normalize old and new provider-attempt records. Newer records contain
+    # structured HTTP/provider fields; old JSONL files may only contain text.
+    raw_provider_attempts = generation.get("provider_attempts")
+    provider_attempts = normalize_provider_attempts(raw_provider_attempts)
+
+    for attempt in provider_attempts:
+        if str(attempt.get("status", "")).casefold() == "failed":
+            attempt["error_category"] = classify_provider_attempt(attempt)
+
+    failed_provider_attempts = [
+        attempt for attempt in provider_attempts
+        if str(attempt.get("status", "")).casefold() == "failed"
+    ]
+
+    raw_provider_error = generation.get("provider_error")
+    if isinstance(raw_provider_error, dict):
+        provider_error = dict(raw_provider_error)
+    elif isinstance(raw_provider_error, str):
+        provider_error = {"message": raw_provider_error}
+    else:
+        provider_error = None
+
+    # Include a generation_failed case even when no provider request could
+    # be made (for example, when no API key is configured).
+    if provider_error is None and (
+        failed_provider_attempts or generation_status == "generation_failed"
+    ):
+        provider_error = {
+            "message": (
+                generation.get("error")
+                or "Generation failed before a usable answer was produced."
+            ),
+            "attempts": failed_provider_attempts,
+        }
+
+    provider_error_categories = list(dict.fromkeys(
+        attempt.get("error_category")
+        for attempt in failed_provider_attempts
+        if attempt.get("error_category")
+    ))
+    provider_rate_limit = "rate_limit" in provider_error_categories
+
+    if provider_rate_limit:
+        provider_error_category = "rate_limit"
+    elif len(provider_error_categories) == 1:
+        provider_error_category = provider_error_categories[0]
+    elif len(provider_error_categories) > 1:
+        provider_error_category = "multiple"
+    elif generation_status == "generation_failed":
+        provider_error_category = "provider_error"
+    elif isinstance(provider_error, dict):
+        provider_error_category = provider_error.get("category")
+    else:
+        provider_error_category = None
+
+    provider_http_status_codes = list(dict.fromkeys(
+        status_code
+        for status_code in (
+            _as_int(attempt.get("http_status_code"))
+            for attempt in failed_provider_attempts
+        )
+        if status_code is not None
+    ))
+    provider_error_case = bool(
+        failed_provider_attempts
+        or provider_error is not None
+        or generation_status == "generation_failed"
+    )
+
     expected_facts = case.get("expected_facts")
 
     expected_fact_count = (
@@ -410,6 +686,13 @@ def score_case(result: dict, top_k: int) -> dict:
                 if cited_matches & gold_ids:
                     cited_gold_evidence = True
 
+        # Citation coverage is N/A when generation failed: there was no
+        # generated answer whose citation behavior could be evaluated.
+        if answerable and generation_status != "generated":
+            cited_gold_evidence = None
+            citation_count = None
+            invalid_citations = []
+
     stale_found = bool(retrieved_stale_ids)
     future_found = bool(future_chunk_ranks)
 
@@ -437,18 +720,30 @@ def score_case(result: dict, top_k: int) -> dict:
             else generation.get("status") == "generated"
         ),
         "generation_complete": generation_complete,
-        "provider_request_attempts": generation.get("provider_request_attempts"),
+        "generation_provider": generation.get("provider"),
+        "generation_model": generation.get("model"),
+        "token_usage": extract_token_usage(generation),
+        "provider_attempts": provider_attempts,
+        "failed_provider_attempts": failed_provider_attempts,
+        "provider_attempt_count": len(provider_attempts),
+        "provider_failure_attempt_count": len(failed_provider_attempts),
+        "provider_request_attempts": (
+            generation.get("provider_request_attempts")
+            if generation.get("provider_request_attempts") is not None
+            else len(provider_attempts)
+        ),
         "provider_retry_policy": generation.get("provider_retry_policy"),
-        "provider_error": generation.get("provider_error"),
-        "provider_error_category": (
-            generation.get("provider_error") or {}
-        ).get("category"),
-        "provider_http_status_code": (
-            generation.get("provider_error") or {}
-        ).get("http_status_code"),
+        "provider_error": provider_error,
+        "provider_error_case": provider_error_case,
+        "provider_error_categories": provider_error_categories,
+        "provider_error_category": provider_error_category,
+        "provider_rate_limit": provider_rate_limit,
+        "provider_http_status_codes": provider_http_status_codes,
         "provider_suggested_retry_delay_seconds": (
-            generation.get("provider_error") or {}
-        ).get("suggested_retry_delay_seconds"),
+            provider_error.get("suggested_retry_delay_seconds")
+            if isinstance(provider_error, dict)
+            else None
+        ),
         "total_ms": result["timing_ms"]["total"],
         "expected_fact_count": expected_fact_count,
         "matched_expected_fact_count": (
@@ -541,6 +836,7 @@ def main():
     retrieval_only = results[0].get("system", {}).get(
         "retrieval_only", False
     )
+    provider_summary = summarize_provider_attempts(scored_cases)
 
     summary = {
         "run_id": results[0].get("run_id"),
@@ -587,12 +883,23 @@ def main():
         "generation_success_rate": rate("generation_succeeded"),
         "generation_completeness_rate": rate("generation_complete"),
         "provider_error_case_count": sum(
-            1 for item in scored_cases if item["provider_error"] is not None
+            1 for item in scored_cases if item["provider_error_case"]
         ),
         "provider_rate_limit_case_count": sum(
-            1 for item in scored_cases
-            if item["provider_error_category"] == "rate_limit"
+            1 for item in scored_cases if item["provider_rate_limit"]
         ),
+        "provider_attempt_count": provider_summary["attempt_count"],
+        "provider_success_attempt_count": provider_summary["success_count"],
+        "provider_failure_attempt_count": provider_summary["failure_count"],
+        "provider_success_rate": provider_summary["success_rate"],
+        "provider_rate_limit_attempt_count": provider_summary["failure_category_counts"].get(
+            "rate_limit", 0
+        ),
+        "provider_error_category_counts": provider_summary["failure_category_counts"],
+        "average_provider_attempt_ms": provider_summary["average_duration_ms"],
+        "median_provider_attempt_ms": provider_summary["median_duration_ms"],
+        "p95_provider_attempt_ms": provider_summary["p95_duration_ms"],
+        "provider_metrics": provider_summary["by_provider"],
         "expected_fact_case_count": len(evaluated_fact_cases),
         "expected_fact_count": total_expected_facts,
         "matched_expected_fact_count": matched_expected_facts,
@@ -633,6 +940,23 @@ def main():
     )
     print(f"Provider error cases: {summary['provider_error_case_count']}")
     print(f"Provider rate-limit cases: {summary['provider_rate_limit_case_count']}")
+    print(f"Provider attempts: {summary['provider_attempt_count']}")
+    print(f"Provider failed attempts: {summary['provider_failure_attempt_count']}")
+    print(
+        "Provider request success rate: "
+        + format_percentage(summary["provider_success_rate"])
+    )
+    print(f"Provider rate-limit attempts: {summary['provider_rate_limit_attempt_count']}")
+    print("Average provider attempt time: " + format_ms(summary["average_provider_attempt_ms"]))
+    print("Median provider attempt time: " + format_ms(summary["median_provider_attempt_ms"]))
+    print("P95 provider attempt time: " + format_ms(summary["p95_provider_attempt_ms"]))
+    for provider_name, provider_data in summary["provider_metrics"].items():
+        print(
+            f"  {provider_name}: {provider_data['success_count']} succeeded, "
+            f"{provider_data['failure_count']} failed; "
+            f"avg={format_ms(provider_data['average_duration_ms'])}, "
+            f"p95={format_ms(provider_data['p95_duration_ms'])}"
+        )
     print(
         "Non-truncated generation rate: "
         + format_percentage(summary["generation_completeness_rate"])

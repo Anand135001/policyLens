@@ -267,6 +267,10 @@ class PolicyLensAdapter:
                         asdict(attempt)
                         for attempt in generated.provider_attempts
                     ],
+                    "prompt_token_count": generated.prompt_token_count,
+                    "candidates_token_count": generated.candidates_token_count,
+                    "thoughts_token_count": generated.thoughts_token_count,
+                    "total_token_count": generated.total_token_count,
                 }
 
             except GenerationProviderError as exc:
