@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.api.routes.documents import router as document_router
+from app.api.routes.evaluations import router as evaluation_router
 
 settings = get_settings()
 
@@ -17,6 +18,7 @@ app = FastAPI(
 )
 
 app.include_router(document_router, prefix="/api/v1")
+app.include_router(evaluation_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Health"])

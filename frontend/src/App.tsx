@@ -1,7 +1,7 @@
 import DocumentsPage from "./pages/Documents";
 import RAGPlaygroundPage from "./pages/RAGPlayground";
 import VersionComparisonPage from "./pages/VersionComparison";
-
+import EvaluationsPage from "./pages/Evaluations";
 
 import {
   Activity,
@@ -433,14 +433,7 @@ function WorkspaceLayout() {
 
             <Route
               path="/evaluations"
-              element={
-                <PlaceholderPage
-                  title="Reliability evaluations"
-                  description="Evaluate retrieval quality, temporal consistency, answer accuracy, and citation coverage."
-                  icon={BarChart3}
-                  endpoint="Evaluation CLI — API integration pending"
-                />
-              }
+              element={<EvaluationsPage />}
             />
 
             <Route
