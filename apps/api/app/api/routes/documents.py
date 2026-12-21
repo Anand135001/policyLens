@@ -50,6 +50,27 @@ def list_documents(db: Session = Depends(get_db)):
     return documents
 
 
+@router.get(
+    "/{document_id}/versions",
+    response_model=list[DocumentVersionRead],
+)
+def list_document_versions(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+):
+    document = db.get(Document, document_id)
+
+    if document is None:
+        raise HTTPException(404, "Document not found")
+
+    versions = db.scalars(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == document_id)
+        .order_by(DocumentVersion.created_at.desc())
+    ).all()
+
+    return versions
+
 
 @router.post(
     "/{document_id}/versions",
