@@ -1,4 +1,5 @@
 import logging
+import time
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
@@ -17,11 +18,14 @@ TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 @dataclass(frozen=True)
 class ProviderAttempt:
+    """Diagnostics for one request made to a generation provider."""
+
     provider: str
     model: str | None
     status: str
     error_type: str | None = None
     error: str | None = None
+    duration_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,10 @@ class GeneratedText:
     finish_reason: str | None = None
     model: str | None = None
     provider_attempts: tuple[ProviderAttempt, ...] = ()
+    prompt_token_count: int | None = None
+    candidates_token_count: int | None = None
+    thoughts_token_count: int | None = None
+    total_token_count: int | None = None
 
 
 class GenerationProviderError(RuntimeError):
@@ -48,6 +56,11 @@ class GenerationProviderError(RuntimeError):
 
 class GenerationOutputTruncatedError(RuntimeError):
     """Raised when a model stops before completing its response."""
+
+
+def _elapsed_ms(started_at: float) -> float:
+    """Return elapsed wall-clock time in milliseconds."""
+    return round((time.perf_counter() - started_at) * 1000, 2)
 
 
 @lru_cache(maxsize=1)
@@ -89,7 +102,7 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
         term in exception_name
         for term in (
             "timeout",
-            "connecterror", 
+            "connecterror",
             "connectionerror",
             "remoteprotocolerror",
         )
@@ -115,6 +128,7 @@ def _generate_with_gemini(
             max_output_tokens=max_output_tokens,
         ),
     )
+    usage = getattr(response, "usage_metadata", None)
 
     if not response.text:
         raise GenerationProviderError("Gemini returned an empty response.")
@@ -131,6 +145,10 @@ def _generate_with_gemini(
         provider="gemini",
         finish_reason=finish_reason,
         model=settings.generation_model,
+        prompt_token_count=getattr(usage, "prompt_token_count", None),
+        candidates_token_count=getattr(usage, "candidates_token_count", None),
+        thoughts_token_count=getattr(usage, "thoughts_token_count", None),
+        total_token_count=getattr(usage, "total_token_count", None),
     )
 
 
@@ -143,8 +161,7 @@ def _generate_with_openrouter(
         raise GenerationProviderError("OpenRouter API key is not configured.")
 
     url = (
-        f"{settings.openrouter_base_url.rstrip('/')}"
-        "/chat/completions"
+        f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
     )
 
     headers = {
@@ -191,7 +208,7 @@ def _generate_with_openrouter(
         text=content.strip(),
         provider="openrouter",
         finish_reason=finish_reason,
-        model=settings.openrouter_model
+        model=settings.openrouter_model,
     )
 
 
@@ -204,12 +221,17 @@ def _generate_text(
     Try Gemini first.
     Use OpenRouter when Gemini is temporarily unavailable,
     or when Gemini is not configured.
+
+    Each provider attempt records its own elapsed time, including
+    failed requests, so benchmark results can identify slow providers.
     """
 
     attempts: list[ProviderAttempt] = []
     gemini_error = None
 
     if settings.gemini_api_key is not None:
+        attempt_started_at = time.perf_counter()
+
         try:
             result = _generate_with_gemini(
                 system_instruction,
@@ -217,15 +239,20 @@ def _generate_text(
                 max_output_tokens,
             )
 
+            duration_ms = _elapsed_ms(attempt_started_at)
             attempts.append(
                 ProviderAttempt(
                     provider="gemini",
                     model=settings.generation_model,
                     status="success",
+                    duration_ms=duration_ms,
                 )
             )
 
-            logger.info("Generation completed using Gemini.")
+            logger.info(
+                "Generation completed using Gemini in %.2f ms.",
+                duration_ms,
+            )
 
             return replace(
                 result,
@@ -233,6 +260,7 @@ def _generate_text(
             )
 
         except GenerationProviderError as exc:
+            duration_ms = _elapsed_ms(attempt_started_at)
             attempts.append(
                 ProviderAttempt(
                     provider="gemini",
@@ -240,6 +268,7 @@ def _generate_text(
                     status="failed",
                     error_type=type(exc).__name__,
                     error=str(exc)[:500],
+                    duration_ms=duration_ms,
                 )
             )
 
@@ -249,6 +278,7 @@ def _generate_text(
             ) from exc
 
         except Exception as exc:
+            duration_ms = _elapsed_ms(attempt_started_at)
             attempts.append(
                 ProviderAttempt(
                     provider="gemini",
@@ -256,6 +286,7 @@ def _generate_text(
                     status="failed",
                     error_type=type(exc).__name__,
                     error=str(exc)[:500],
+                    duration_ms=duration_ms,
                 )
             )
 
@@ -273,11 +304,14 @@ def _generate_text(
 
             logger.warning(
                 "Gemini is temporarily unavailable. "
-                "Trying OpenRouter. Error type: %s",
+                "Trying OpenRouter. Error type: %s. Attempt duration: %.2f ms.",
                 type(exc).__name__,
+                duration_ms,
             )
 
     if settings.openrouter_api_key is not None:
+        attempt_started_at = time.perf_counter()
+
         try:
             result = _generate_with_openrouter(
                 system_instruction,
@@ -285,15 +319,20 @@ def _generate_text(
                 max_output_tokens,
             )
 
+            duration_ms = _elapsed_ms(attempt_started_at)
             attempts.append(
                 ProviderAttempt(
                     provider="openrouter",
                     model=settings.openrouter_model,
                     status="success",
+                    duration_ms=duration_ms,
                 )
             )
 
-            logger.info("Generation completed using OpenRouter.")
+            logger.info(
+                "Generation completed using OpenRouter in %.2f ms.",
+                duration_ms,
+            )
 
             return replace(
                 result,
@@ -301,6 +340,7 @@ def _generate_text(
             )
 
         except Exception as exc:
+            duration_ms = _elapsed_ms(attempt_started_at)
             attempts.append(
                 ProviderAttempt(
                     provider="openrouter",
@@ -308,10 +348,14 @@ def _generate_text(
                     status="failed",
                     error_type=type(exc).__name__,
                     error=str(exc)[:500],
+                    duration_ms=duration_ms,
                 )
             )
 
-            logger.exception("OpenRouter generation failed.")
+            logger.exception(
+                "OpenRouter generation failed after %.2f ms.",
+                duration_ms,
+            )
 
             raise GenerationProviderError(
                 "Generation failed: the configured providers could not "
@@ -335,7 +379,6 @@ def generate_grounded_answer_result(
     question: str,
     sources: list[dict],
 ) -> GeneratedText:
-
     context = "\n\n".join(
         f"""
             [SOURCE {source['source_id']}]
@@ -398,7 +441,6 @@ def generate_version_comparison(
     older_sources: list[dict],
     newer_sources: list[dict],
 ) -> str:
-
     def format_sources(label: str, sources: list[dict]) -> str:
         sections = []
 

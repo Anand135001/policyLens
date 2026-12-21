@@ -363,6 +363,7 @@ def ask_documents(
                 "version_label": source["version_label"],
                 "pages": source["pages"],
                 "section": source["section"],
+                "content": source["content"],
             }
             for index, source in enumerate(sources, start=1)
         ],

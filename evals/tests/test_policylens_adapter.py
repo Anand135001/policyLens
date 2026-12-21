@@ -52,6 +52,10 @@ def make_generated_answer():
         model="test-model",
         finish_reason="STOP",
         provider_attempts=(),
+        prompt_token_count=None,
+        candidates_token_count=None,
+        thoughts_token_count=None,
+        total_token_count=None,
     )
 
 
