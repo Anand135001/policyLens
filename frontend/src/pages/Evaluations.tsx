@@ -604,9 +604,9 @@ function EvaluationsPage() {
                         </span>
                       </div>
 
-                      {(item.provider_attempts ?? []).length > 0 && (  
+                      {(item.provider_attempts ?? []).length > 0 && (
                         <div className="evaluation-provider-attempts">
-                          {(item.provider_attempts ?? []).map((attempt, index) => (  
+                          {(item.provider_attempts ?? []).map((attempt, index) => (
                             <div
                               className="evaluation-provider-attempt"
                               key={`${attempt.provider}-${index}`}
