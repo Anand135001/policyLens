@@ -1,0 +1,16 @@
+[project]
+name = "policylens-http-demo-rag"
+
+[connection]
+type = "http"
+endpoint = "http://127.0.0.1:8010/query"
+timeout_seconds = 10
+test_question = "How many days of paid annual leave do full-time employees receive?"
+
+[evaluation]
+benchmark = "./benchmark"
+top_k = 3
+mode = "full"
+
+[output]
+directory = "../../evals/runs"
