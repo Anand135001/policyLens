@@ -1,7 +1,7 @@
 """Synthetic employee-handbook corpus and benchmark for the LangChain demo.
 
-This fixture is intentionally separate from the PM-KISAN benchmark. It exists
-to demonstrate the integration contract, not to claim production RAG quality.
+This fixture is intentionally separate from the main PolicyLens benchmark.
+It exists to demonstrate the integration contract, not to claim production RAG quality.
 """
 
 from langchain_core.documents import Document

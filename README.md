@@ -6,7 +6,7 @@
 
 PolicyLens is a prototype evaluation framework for RAG applications that work with documents that change over time. It separates the evaluation engine from the RAG application being evaluated: an application connects through a small adapter contract and returns a standardized answer, retrieved passages, citations, and metadata.
 
-> **Project status:** Research/prototype implementation. The repository includes a PostgreSQL-backed PolicyLens RAG application, a reusable evaluation engine, a PM-KISAN benchmark dataset, and a small database-free external-RAG integration demo.
+> **Project status:** Research/prototype implementation. The repository includes a PostgreSQL-backed PolicyLens RAG application, a reusable evaluation engine, a World Bank Procurement Regulations benchmark dataset, and database-free external-RAG integration demos.
 
 ## Why PolicyLens?
 
@@ -40,7 +40,7 @@ flowchart TD
     I --> J[Scoring and reliability report]
 ```
 
-The generic runner depends on the adapter contract and standardized schemas, not on PolicyLens's PostgreSQL models or API services. The included `PolicyLensAdapter` is one implementation of that contract. The external demo provides another implementation backed by its own in-memory toy corpus.
+The generic runner depends on the adapter contract and standardized schemas, not on PolicyLens's PostgreSQL models or API services. The included `PolicyLensAdapter` is one implementation of that contract. The external demos provide other implementations backed by their own synthetic corpora.
 
 ### Adapter contract
 
@@ -79,7 +79,7 @@ apps/api/                 FastAPI application and PolicyLens services
     api/                  API routes
     core/                 Application configuration
     db/                   SQLAlchemy database setup
-    services/              Retrieval, ingestion, and answer generation
+    services/             Retrieval, ingestion, and answer generation
 
 evals/
   adapters/               Adapter protocol and PolicyLens adapter
@@ -93,6 +93,7 @@ evals/
   runs/                   Generated benchmark JSONL and score files (ignored by Git)
 
 examples/external_rag/    Database-free independent RAG integration demo
+examples/langchain_rag/   LangChain RAG integration demo
 infra/                    Infrastructure-related files
 compose.yaml              PostgreSQL + pgvector service
 pyproject.toml            Python dependencies and tool configuration
@@ -169,9 +170,9 @@ Use the interactive API documentation to perform these operations:
 
    ```json
    {
-     "title": "PM-KISAN Operational Guidelines",
-     "issuing_authority": "Government of India",
-     "document_type": "Operational Guidelines"
+     "title": "World Bank Procurement Regulations for IPF Borrowers",
+     "issuing_authority": "World Bank",
+     "document_type": "Procurement Regulations"
    }
    ```
 
@@ -203,7 +204,7 @@ uv run python evals/run_benchmark.py --list-versions
 
 ## Quick start: database-free external RAG demo
 
-The fastest way to see the adapter-based evaluation engine work is the included external RAG example. It has its own small employee-handbook corpus and lexical retriever. It does **not** use PolicyLens's PostgreSQL database, API services, or PM-KISAN benchmark data.
+The fastest way to see the adapter-based evaluation engine work is the included external RAG example. It has its own small employee-handbook corpus and lexical retriever. It does **not** use PolicyLens's PostgreSQL database, API services, or the main World Bank procurement benchmark dataset.
 
 ```powershell
 uv run python -m examples.external_rag.run_demo
@@ -227,7 +228,7 @@ The example contains four annotated cases: three answerable questions and one un
 
 A separate LangChain RAG application can be connected to the generic evaluation engine. It uses an in-memory vector store, Gemini embeddings, optional Gemini answer generation, temporal document-version selection, and a small synthetic benchmark.
 
-See [the LangChain integration guide](examples/langchain_rag/README.md) for installation and run instructions. This is an integration demonstration, not a production system or part of the PM-KISAN benchmark.
+See [the LangChain integration guide](examples/langchain_rag/README.md) for installation and run instructions. This is an integration demonstration, not a production system or part of the main World Bank procurement benchmark.
 
 ## Run the PolicyLens benchmark
 
@@ -252,6 +253,17 @@ uv run python evals/score_benchmark.py --input evals/runs/<generated_run_file>.j
 ```
 
 The `--input` value must be replaced with the path printed by the benchmark command.
+
+### Current benchmark coverage
+
+The maintained `reliability_v1` seed dataset currently includes:
+
+- World Bank Procurement Regulations for IPF Borrowers, September 2023 — Fifth Edition.
+- World Bank Procurement Regulations for IPF Borrowers, September 2025 — Seventh Edition.
+- Initial coverage of approved selection methods for Goods, Works, and Non-Consulting Services.
+- An unanswerable salary question as an initial abstention test.
+
+This is a small seed dataset, not a comprehensive evaluation of the full regulations. The February 2025 Sixth Edition is not currently included, so the selected editions do not represent a complete version history.
 
 ### Available benchmark options
 
@@ -292,7 +304,6 @@ Some metrics are `N/A` in retrieval-only mode. Expected-answer and expected-fact
 
 The following are recorded development results, not universal performance claims:
 
-- **PM-KISAN vector retrieval:** a temporal-filtered, retrieval-only run over 34 cases reported Recall@5 **100%**, Precision@5 **22.67%**, MRR **0.88**, and no stale evidence detected in that run. Average retrieval time was **952.88 ms** in the recorded run (timing is environment-dependent).
 - **External toy demo:** a retrieval-only run over four toy cases reported Recall@2 **100%**, Precision@2 **50%**, and MRR **1.00**. This small example is intended to demonstrate integration and answerability annotations, not to compare production systems.
 
 Results depend on the dataset, database contents, machine, retrieval configuration, and (for generation runs) provider behavior. Re-run the commands above to produce fresh results for your environment.
@@ -324,10 +335,10 @@ Useful endpoints:
 ## Limitations and interpretation
 
 - PolicyLens is a prototype evaluation framework; benchmark results should be interpreted in the context of the annotated dataset and its coverage.
-- The PM-KISAN benchmark is a finite, domain-specific dataset. High retrieval recall does not establish broad reliability across other domains or document collections.
+- The World Bank procurement benchmark is a finite, domain-specific seed dataset. High retrieval recall does not establish broad reliability across other domains or document collections.
 - Expected-answer and expected-fact metrics rely on normalized text and configured phrase alternatives. They can miss correct paraphrases and can reward an answer that contains a phrase without fully satisfying the question.
 - Citation coverage establishes that a citation resolves to a retrieved passage matched to gold evidence. It does not independently verify that the cited passage logically entails every claim in the answer.
-- The external RAG demo is intentionally tiny and retrieval-only. It demonstrates integration, not generated-answer evaluation or production performance.
+- The external RAG demos are intentionally small and use synthetic employee-handbook data. They demonstrate integration, not production performance or generated-answer evaluation in every configuration.
 - Provider errors, quotas, and model behavior can affect generation metrics independently of retrieval quality.
 
 ## Security and repository hygiene
@@ -335,10 +346,10 @@ Useful endpoints:
 - Keep `.env`, API keys, local uploads, and generated benchmark runs out of version control.
 - `.gitignore` excludes `.env`, `uploads/`, and `evals/runs/`; review `git status` before committing.
 - Never use real credentials in `.env.example`. It should contain placeholders only.
-- The PM-KISAN benchmark documents and annotations are separate from the independent external-RAG toy corpus. Do not use the toy demo's metrics as PolicyLens PM-KISAN benchmark results.
+- The World Bank benchmark's source documents and annotations are separate from the synthetic employee-handbook corpora used by the external demos. Do not use the toy demos' metrics as results for the main benchmark.
 
 ## License
 
 Original PolicyLens software in this repository is licensed under the MIT License. See the [LICENSE](LICENSE) file for the full terms.
 
-The MIT License applies to the original software; it does not grant permission to reuse third-party materials included in the benchmark dataset. In particular, the PM-KISAN benchmark contains excerpts from official government documents. Their source information and reuse notice are documented in [DATASET_NOTICES.md](DATASET_NOTICES.md). Check the applicable source terms and obtain any required permission before reproducing or redistributing those excerpts.
+The MIT License applies to original PolicyLens software; it does not grant permission to reuse third-party source documents or their copyrighted contents. The sources used for the World Bank procurement benchmark are listed in [DATASET_NOTICES.md](DATASET_NOTICES.md). Check the applicable source terms before reproducing or redistributing excerpts.

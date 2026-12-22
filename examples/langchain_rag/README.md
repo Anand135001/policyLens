@@ -117,4 +117,4 @@ This one-attempt policy is intended for debugging the integration, not as a univ
 - The example uses a similarity threshold and a simple latest-revision rule suitable for this fixture; production version policies may be more complicated.
 - The example's answer evaluation uses PolicyLens's existing expected-answer phrase matching. Citation coverage does not prove that every answer claim is logically entailed by its citation.
 - Gemini API latency, availability, quotas and model behavior affect end-to-end results.
-- Do not compare this synthetic demo's scores with the PM-KISAN benchmark results or present them as production quality measurements.
+- Do not compare this synthetic demo's scores with the World Bank procurement benchmark results or present them as production quality measurements.

@@ -20,8 +20,8 @@ class FakeRAGAdapter:
                 RetrievedContext(
                     context_id="chunk-123",
                     text="Eligible farmers receive financial assistance.",
-                    document_key="pmkisan_guidelines",
-                    version_key="pmkisan_2019_06_21",
+                    document_key="sample_policy_guidelines",
+                    version_key="sample_policy_2019_06_21",
                     version_label="2019",
                     revision_date=date(2019, 6, 21),
                     page_numbers=[3],
@@ -71,7 +71,7 @@ def test_generic_runner_works_with_database_free_adapter(tmp_path):
     evidence = [
         {
             "evidence_id": "evidence-1",
-            "version_key": "pmkisan_2019_06_21",
+            "version_key": "sample_policy_2019_06_21",
             "quote": "Eligible farmers receive financial assistance.",
             "section": "Eligibility",
             "page_number": 3,
@@ -106,8 +106,8 @@ def test_generic_runner_works_with_database_free_adapter(tmp_path):
 
     context = record["retrieval"]["retrieved_chunks"][0]
 
-    assert context["version_key"] == "pmkisan_2019_06_21"
-    assert context["document_key"] == "pmkisan_guidelines"
+    assert context["version_key"] == "sample_policy_2019_06_21"
+    assert context["document_key"] == "sample_policy_guidelines"
     assert context["revision_date"] == "2019-06-21"
     assert context["matched_evidence_ids"] == ["evidence-1"]
     assert context["metadata_verified_evidence_ids"] == [

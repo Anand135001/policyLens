@@ -1,7 +1,7 @@
 """Independent toy corpus and benchmark annotations for the adapter demo.
 
-The corpus is deliberately separate from PolicyLens's PM-KISAN benchmark data.
-It must not be used to report PolicyLens's real benchmark quality.
+The corpus is deliberately separate from the main PolicyLens benchmark.
+It must not be used to report the main benchmark's quality.
 """
 
 from datetime import date
