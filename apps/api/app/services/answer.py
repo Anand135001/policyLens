@@ -152,16 +152,20 @@ def _generate_with_gemini(
     )
 
 
+
 def _generate_with_openrouter(
     system_instruction: str,
     user_content: str,
     max_output_tokens: int,
 ) -> GeneratedText:
     if settings.openrouter_api_key is None:
-        raise GenerationProviderError("OpenRouter API key is not configured.")
+        raise GenerationProviderError(
+            "OpenRouter API key is not configured."
+        )
 
     url = (
-        f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
+        f"{settings.openrouter_base_url.rstrip('/')}"
+        "/chat/completions"
     )
 
     headers = {
@@ -186,30 +190,149 @@ def _generate_with_openrouter(
         response = http.post(url, headers=headers, json=payload)
         response.raise_for_status()
 
-    data = response.json()
+    # Parse the JSON response without allowing malformed JSON
+    # to escape as an unexpected implementation exception.
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise GenerationProviderError(
+            "OpenRouter returned invalid JSON."
+        ) from exc
+
+    if not isinstance(data, dict):
+        raise GenerationProviderError(
+            "OpenRouter returned a malformed response: "
+            "expected a JSON object."
+        )
+
+    # Validate the completion choices.
     choices = data.get("choices", [])
+
+    if not isinstance(choices, list):
+        raise GenerationProviderError(
+            "OpenRouter returned a malformed response: "
+            "choices must be a list."
+        )
 
     if not choices:
         raise GenerationProviderError(
             "OpenRouter returned no completion choices."
         )
 
-    message = choices[0].get("message", {})
+    choice = choices[0]
+
+    if not isinstance(choice, dict):
+        raise GenerationProviderError(
+            "OpenRouter returned a malformed response: "
+            "completion choice must be an object."
+        )
+
+    message = choice.get("message")
+
+    if not isinstance(message, dict):
+        raise GenerationProviderError(
+            "OpenRouter returned a malformed response: "
+            "message must be an object."
+        )
+
+    # Distinguish an explicit provider refusal from empty content.
+    refusal = message.get("refusal")
+
+    if isinstance(refusal, str) and refusal.strip():
+        raise GenerationProviderError(
+            "OpenRouter returned a refusal response."
+        )
+
+    # PolicyLens does not execute model-requested tools yet.
+    tool_calls = message.get("tool_calls")
+
+    finish_reason = choice.get("finish_reason")
+
+    if (
+        isinstance(tool_calls, list) and tool_calls
+    ) or str(finish_reason).casefold() == "tool_calls":
+        raise GenerationProviderError(
+            "OpenRouter returned a tool call, "
+            "but tool execution is not supported."
+        )
+
+    # Validate the generated content.
     content = message.get("content")
 
-    if not isinstance(content, str) or not content.strip():
+    if content is None or content == "":
         raise GenerationProviderError(
             "OpenRouter returned an empty response."
         )
 
-    finish_reason = choices[0].get("finish_reason")
+    if not isinstance(content, str):
+        raise GenerationProviderError(
+            "OpenRouter returned a malformed response: "
+            "content must be text."
+        )
+
+    if not content.strip():
+        raise GenerationProviderError(
+            "OpenRouter returned an empty response."
+        )
+
+    # Extract token usage when the provider supplies it.
+    usage = data.get("usage")
+
+    if not isinstance(usage, dict):
+        usage = {}
+
+    completion_details = usage.get("completion_tokens_details")
+
+    if not isinstance(completion_details, dict):
+        completion_details = {}
+
+    def token_count(*values) -> int | None:
+        for value in values:
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and value >= 0
+            ):
+                return value
+        return None
+
+    prompt_tokens = token_count(
+        usage.get("prompt_tokens"),
+        usage.get("prompt_token_count"),
+    )
+
+    completion_tokens = token_count(
+        usage.get("completion_tokens"),
+        usage.get("candidates_token_count"),
+    )
+
+    reasoning_tokens = token_count(
+        completion_details.get("reasoning_tokens"),
+        usage.get("reasoning_tokens"),
+        usage.get("thoughts_token_count"),
+    )
+
+    total_tokens = token_count(
+        usage.get("total_tokens"),
+        usage.get("total_token_count"),
+    )
+
+    actual_model = data.get("model")
+
+    if not isinstance(actual_model, str) or not actual_model.strip():
+        actual_model = settings.openrouter_model
 
     return GeneratedText(
         text=content.strip(),
         provider="openrouter",
         finish_reason=finish_reason,
-        model=settings.openrouter_model,
+        model=actual_model,
+        prompt_token_count=prompt_tokens,
+        candidates_token_count=completion_tokens,
+        thoughts_token_count=reasoning_tokens,
+        total_token_count=total_tokens,
     )
+
 
 
 def _generate_text(
