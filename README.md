@@ -230,6 +230,29 @@ A separate LangChain RAG application can be connected to the generic evaluation 
 
 See [the LangChain integration guide](examples/langchain_rag/README.md) for installation and run instructions. This is an integration demonstration, not a production system or part of the main World Bank procurement benchmark.
 
+## Connect an external RAG over HTTP (CLI)
+
+You can evaluate an existing RAG application without moving its documents, vector store, or model into PolicyLens. The first self-service integration is an HTTP endpoint plus the PolicyLens CLI.
+
+From the repository root, initialize a connection project:
+
+~~~powershell
+uv run python -m evals init --name my-rag --directory ./my-rag-evaluation
+~~~
+
+Start your RAG API, edit the generated policylens.toml endpoint and benchmark annotations, then run:
+
+~~~powershell
+uv run python -m evals validate --config ./my-rag-evaluation/policylens.toml
+uv run python -m evals connect test --config ./my-rag-evaluation/policylens.toml
+uv run python -m evals eval run --config ./my-rag-evaluation/policylens.toml
+uv run python -m evals eval report --config ./my-rag-evaluation/policylens.toml
+~~~
+
+The external API accepts the standard RAGRequest and returns answer text, retrieved contexts, citations, and metadata using the RAGResponse contract. The CLI invokes the existing generic evaluation runner and scorer; it does not create a second evaluation engine.
+
+A complete deterministic HTTP integration demo (including a switch that deliberately returns stale evidence) is available in [examples/http_rag_demo](examples/http_rag_demo/README.md). See the [external RAG CLI guide](docs/external-rag-cli.md) for the response contract, authentication, benchmark format, and integration instructions.
+
 ## Run the PolicyLens benchmark
 
 These commands use the PolicyLens adapter and therefore require a working PostgreSQL database containing the expected document versions and benchmark corpus data.

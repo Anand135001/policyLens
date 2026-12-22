@@ -840,8 +840,9 @@ def main():
 
     summary = {
         "run_id": results[0].get("run_id"),
-        "system": results[0].get("system", {}).get(
-            "retrieval_method", "unknown"
+        "system": (
+            results[0].get("system", {}).get("system_name")
+            or results[0].get("system", {}).get("retrieval_method", "unknown")
         ),
         "top_k": args.top_k,
         "case_count": len(scored_cases),
