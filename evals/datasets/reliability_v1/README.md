@@ -1,8 +1,6 @@
 # World Bank Procurement Regulations benchmark seed
 
-This dataset replaces the previous PM-KISAN development dataset in
-`evals/datasets/reliability_v1/`.
-
+This is the maintained seed benchmark for the World Bank Procurement Regulations for IPF Borrowers.
 It is based on the user-provided `/api/v1/documents/search` results for:
 - September 2023 - Fifth Edition
 - September 2025 - Seventh Edition

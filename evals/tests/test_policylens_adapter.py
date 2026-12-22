@@ -26,7 +26,7 @@ def make_retrieval_item():
 
     document = SimpleNamespace(
         id=DOCUMENT_ID,
-        title="PM-KISAN Guidelines",
+        title="Sample Policy Guidelines",
     )
 
     version = SimpleNamespace(
@@ -84,14 +84,14 @@ def test_successful_query_returns_standardized_response(monkeypatch):
         db=object(),
         version_metadata_by_id={
             str(VERSION_ID): {
-                "document_key": "pmkisan_guidelines",
-                "version_key": "pmkisan_2019_06_21",
+                "document_key": "sample_policy_guidelines",
+                "version_key": "sample_policy_2019_06_21",
                 "revision_date": "2019-06-21",
             }
         },
     )
     response = adapter.query(
-        RAGRequest(question="Who is eligible for PM-KISAN?")
+        RAGRequest(question="Who is eligible under the policy?")
     )
 
     assert response.answer == (
@@ -105,8 +105,8 @@ def test_successful_query_returns_standardized_response(monkeypatch):
     
     context = response.retrieved_contexts[0]
 
-    assert context.document_key == "pmkisan_guidelines"
-    assert context.version_key == "pmkisan_2019_06_21"
+    assert context.document_key == "sample_policy_guidelines"
+    assert context.version_key == "sample_policy_2019_06_21"
     assert context.version_id == str(VERSION_ID)
 
     assert len(response.citations) == 1
