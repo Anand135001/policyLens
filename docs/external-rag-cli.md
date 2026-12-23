@@ -151,6 +151,9 @@ uv run python -m evals eval run --config ./customer-support-eval/policylens.toml
 
 The CLI writes a JSONL file containing one record per case, then runs the existing scorer and writes a sibling _scores.json report. To rescore the latest run later:
 
+The score report also includes per-case diagnostics. Each case is marked as passed, failed, or not evaluated and includes structured explanations for stale/future evidence, version mismatches, missing gold evidence, answer/fact mismatches, citation issues, and generation failures. The CLI prints these explanations after the aggregate metrics; the detailed score JSON and evaluation detail API expose the same diagnostic fields.
+
+
 ~~~powershell
 uv run python -m evals eval report --config ./customer-support-eval/policylens.toml
 ~~~

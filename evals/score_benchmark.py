@@ -364,6 +364,269 @@ def summarize_provider_attempts(scored_cases: list[dict]) -> dict:
     }
 
 
+
+
+def build_case_diagnostics(
+    case: dict,
+    chunks: list[dict],
+    *,
+    answerable: bool,
+    retrieval_only: bool,
+    generation_status: str,
+    generation_error: str | None,
+    answer: str,
+    answer_match: bool | None,
+    abstention_correct: bool | None,
+    retrieved_gold_ids: set[str],
+    retrieved_stale_ids: set[str],
+    future_chunk_ranks: list[int],
+    missing_expected_fact_ids: list[str] | None,
+    cited_gold_evidence: bool | None,
+    invalid_citations: list[str],
+) -> dict:
+    """Build stable, human-readable explanations for one benchmark case."""
+
+    gold_ids = set(case.get("gold_evidence_ids", []))
+    missing_gold_ids = gold_ids - retrieved_gold_ids
+    retrieved_evidence_ids = list(dict.fromkeys(
+        evidence_id
+        for chunk in chunks
+        for evidence_id in chunk.get("matched_evidence_ids", [])
+    ))
+
+    expected_versions = list(dict.fromkeys(
+        str(value)
+        for value in (case.get("expected_version_keys") or [])
+        if value
+    ))
+    version_records = {}
+    for chunk in chunks:
+        version_key = chunk.get("version_key")
+        if not version_key:
+            continue
+        version_records.setdefault(
+            str(version_key),
+            {
+                "version_key": str(version_key),
+                "version_label": chunk.get("version_label"),
+                "revision_date": chunk.get("revision_date"),
+                "document_title": chunk.get("document_title"),
+            },
+        )
+
+    retrieved_versions = list(version_records.values())
+    retrieved_version_keys = list(version_records)
+    unexpected_versions = sorted(
+        set(retrieved_version_keys) - set(expected_versions)
+    ) if expected_versions else []
+    missing_versions = sorted(
+        set(expected_versions) - set(retrieved_version_keys)
+    )
+
+    metadata_mismatch_ids = sorted({
+        evidence_id
+        for chunk in chunks
+        for evidence_id in chunk.get("metadata_mismatch_evidence_ids", [])
+    })
+
+    diagnostics = []
+
+    def add(code: str, message: str, *, severity: str = "error", **details):
+        item = {
+            "code": code,
+            "severity": severity,
+            "message": message,
+        }
+        if details:
+            item["details"] = details
+        diagnostics.append(item)
+
+    if retrieved_stale_ids:
+        stale_ids = sorted(retrieved_stale_ids)
+        add(
+            "STALE_EVIDENCE",
+            "Retrieved evidence annotated as stale for this case: "
+            + ", ".join(stale_ids) + ".",
+            evidence_ids=stale_ids,
+        )
+
+    if future_chunk_ranks:
+        future_chunks = [
+            {
+                "rank": chunk.get("rank"),
+                "version_key": chunk.get("version_key"),
+                "revision_date": chunk.get("revision_date"),
+            }
+            for chunk in chunks
+            if chunk.get("rank") in future_chunk_ranks
+        ]
+        add(
+            "FUTURE_REVISION",
+            "Retrieved one or more document revisions dated after the case's as-of date.",
+            chunk_ranks=sorted(future_chunk_ranks),
+            future_chunks=future_chunks,
+            as_of_date=case.get("as_of_date"),
+        )
+
+    if expected_versions and unexpected_versions:
+        add(
+            "VERSION_MISMATCH",
+            "Retrieved version(s) "
+            + ", ".join(unexpected_versions)
+            + "; expected version(s): "
+            + ", ".join(expected_versions) + ".",
+            expected_version_keys=expected_versions,
+            retrieved_version_keys=retrieved_version_keys,
+            unexpected_version_keys=unexpected_versions,
+        )
+
+    if expected_versions and missing_versions:
+        add(
+            "EXPECTED_VERSION_NOT_RETRIEVED",
+            "Expected version(s) were not retrieved: "
+            + ", ".join(missing_versions) + ".",
+            missing_version_keys=missing_versions,
+        )
+
+    if answerable and gold_ids and missing_gold_ids:
+        missing_ids = sorted(missing_gold_ids)
+        add(
+            "MISSING_GOLD_EVIDENCE",
+            "Required gold evidence was not retrieved: "
+            + ", ".join(missing_ids) + ".",
+            missing_evidence_ids=missing_ids,
+            retrieved_gold_evidence_ids=sorted(retrieved_gold_ids),
+        )
+
+    if metadata_mismatch_ids:
+        add(
+            "EVIDENCE_METADATA_MISMATCH",
+            "Evidence text matched, but its section or page metadata did not match the benchmark annotation: "
+            + ", ".join(metadata_mismatch_ids) + ".",
+            evidence_ids=metadata_mismatch_ids,
+        )
+
+    if not retrieval_only and answerable:
+        if generation_status == "generation_failed":
+            add(
+                "GENERATION_FAILED",
+                generation_error
+                or "The RAG application reported that answer generation failed.",
+            )
+        elif generation_status != "generated":
+            add(
+                "ANSWER_NOT_GENERATED",
+                "This case is answerable, but the RAG application did not generate an answer "
+                + f"(generation status: {generation_status}).",
+                generation_status=generation_status,
+            )
+
+        if case.get("expected_answer") is not None and answer_match is False:
+            add(
+                "ANSWER_MISMATCH",
+                "The generated answer did not contain the configured expected answer.",
+                expected_answer=case.get("expected_answer"),
+                actual_answer=answer,
+            )
+
+        if missing_expected_fact_ids:
+            missing_fact_ids = list(missing_expected_fact_ids)
+            add(
+                "MISSING_EXPECTED_FACTS",
+                "The generated answer is missing expected fact(s): "
+                + ", ".join(missing_fact_ids) + ".",
+                missing_fact_ids=missing_fact_ids,
+            )
+
+        if generation_status == "generated" and cited_gold_evidence is False:
+            add(
+                "GOLD_EVIDENCE_NOT_CITED",
+                "No answer citation resolved to retrieved evidence annotated as gold for this case.",
+            )
+
+        if invalid_citations:
+            add(
+                "INVALID_CITATION",
+                "One or more citations do not refer to a retrieved context: "
+                + ", ".join(invalid_citations) + ".",
+                citation_ids=invalid_citations,
+            )
+
+    elif not retrieval_only and not answerable and abstention_correct is False:
+        add(
+            "INCORRECT_ABSTENTION",
+            "The case is annotated as unanswerable, but the response did not meet the configured abstention check.",
+            generation_status=generation_status,
+        )
+
+    if answerable and not gold_ids:
+        add(
+            "NO_GOLD_EVIDENCE_ANNOTATION",
+            "This answerable case has no gold_evidence_ids, so retrieval recall cannot be evaluated.",
+            severity="warning",
+        )
+
+    has_evaluation_target = (
+        bool(gold_ids or expected_versions)
+        if retrieval_only
+        else (
+            not answerable
+            or bool(gold_ids)
+            or case.get("expected_answer") is not None
+            or bool(case.get("expected_facts"))
+        )
+    )
+    has_errors = any(item["severity"] == "error" for item in diagnostics)
+    case_status = (
+        "failed" if has_errors
+        else "passed" if has_evaluation_target
+        else "not_evaluated"
+    )
+
+    return {
+        "case_status": case_status,
+        "diagnostics": diagnostics,
+        "version_comparison": {
+            "expected_version_keys": expected_versions,
+            "retrieved_versions": retrieved_versions,
+            "retrieved_version_keys": retrieved_version_keys,
+            "missing_expected_version_keys": missing_versions,
+            "unexpected_retrieved_version_keys": unexpected_versions,
+        },
+        "evidence_comparison": {
+            "expected_gold_evidence_ids": sorted(gold_ids),
+            "retrieved_evidence_ids": retrieved_evidence_ids,
+            "retrieved_gold_evidence_ids": sorted(retrieved_gold_ids),
+            "missing_gold_evidence_ids": sorted(missing_gold_ids),
+            "retrieved_stale_evidence_ids": sorted(retrieved_stale_ids),
+        },
+        "retrieved_chunk_summaries": [
+            {
+                "rank": chunk.get("rank"),
+                "chunk_id": chunk.get("chunk_id"),
+                "document_title": chunk.get("document_title"),
+                "version_key": chunk.get("version_key"),
+                "version_label": chunk.get("version_label"),
+                "revision_date": chunk.get("revision_date"),
+                "matched_evidence_ids": chunk.get("matched_evidence_ids", []),
+                "metadata_mismatch_evidence_ids": chunk.get(
+                    "metadata_mismatch_evidence_ids", []
+                ),
+            }
+            for chunk in chunks
+        ],
+        "answer_comparison": (
+            {
+                "expected_answer": case.get("expected_answer"),
+                "generated_answer": answer,
+                "matched": answer_match,
+            }
+            if not retrieval_only and answerable
+            else None
+        ),
+    }
+
+
 def score_case(result: dict, top_k: int) -> dict:
     case = result["case"]
     retrieval = result["retrieval"]
@@ -696,7 +959,28 @@ def score_case(result: dict, top_k: int) -> dict:
     stale_found = bool(retrieved_stale_ids)
     future_found = bool(future_chunk_ranks)
 
+    diagnostic_data = build_case_diagnostics(
+        case,
+        chunks,
+        answerable=answerable,
+        retrieval_only=retrieval_only,
+        generation_status=generation_status,
+        generation_error=generation.get("error"),
+        answer=answer,
+        answer_match=answer_match,
+        abstention_correct=abstention_correct,
+        retrieved_gold_ids=retrieved_gold_ids,
+        retrieved_stale_ids=retrieved_stale_ids,
+        future_chunk_ranks=future_chunk_ranks,
+        missing_expected_fact_ids=(
+            fact_result["missing_expected_fact_ids"] if fact_result else None
+        ),
+        cited_gold_evidence=cited_gold_evidence,
+        invalid_citations=invalid_citations,
+    )
+
     return {
+        **diagnostic_data,
         "generation_status": generation.get("status", "unknown"),
         "case_id": case["case_id"],
         "recall_at_k": recall,
@@ -805,6 +1089,16 @@ def main():
         for result in results
     ]
 
+    case_status_counts = {
+        status: sum(1 for item in scored_cases if item["case_status"] == status)
+        for status in ("passed", "failed", "not_evaluated")
+    }
+    diagnostic_counts = {}
+    for item in scored_cases:
+        for diagnostic in item["diagnostics"]:
+            code = diagnostic["code"]
+            diagnostic_counts[code] = diagnostic_counts.get(code, 0) + 1
+
     evaluated_fact_cases = [
         item for item in scored_cases
         if item["expected_fact_coverage"] is not None
@@ -846,6 +1140,8 @@ def main():
         ),
         "top_k": args.top_k,
         "case_count": len(scored_cases),
+        "case_status_counts": case_status_counts,
+        "diagnostic_counts": diagnostic_counts,
         "recall_at_k": rate("recall_at_k"),
         "precision_at_k": rate("precision_at_k"),
         "mrr": rate("mrr"),
@@ -992,6 +1288,21 @@ def main():
     )
     print(f"Answerable cases: {summary['answerable_case_count']}")
     print(f"Unanswerable cases: {summary['unanswerable_case_count']}")
+    print("===========================================")
+
+    print("\n========== PER-CASE DIAGNOSTICS ==========")
+    print(
+        "Case status: "
+        f"{case_status_counts['passed']} passed, "
+        f"{case_status_counts['failed']} failed, "
+        f"{case_status_counts['not_evaluated']} not evaluated"
+    )
+    for item in scored_cases:
+        status = item["case_status"].replace("_", " ").upper()
+        print(f"[{status}] {item['case_id']}")
+        for diagnostic in item["diagnostics"]:
+            level = diagnostic["severity"].upper()
+            print(f"  - {level} {diagnostic['code']}: {diagnostic['message']}")
     print("===========================================")
     print(f"\nDetailed scores saved to: {output_path}")
 

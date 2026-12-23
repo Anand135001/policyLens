@@ -276,3 +276,153 @@ def test_structured_citation_with_unknown_context_is_invalid():
     assert scored["gold_evidence_citation_covered"] is False
     assert scored["citation_count"] == 1
     assert scored["invalid_citations"] == ["citation-unknown"]
+
+
+def test_stale_version_diagnostic_explains_expected_and_retrieved_versions():
+    result = make_result(
+        answer="Employees receive 20 days of paid annual leave.",
+        expected_answer="22 days",
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "leave-2024",
+                "version_key": "handbook-2024",
+                "version_label": "2024 edition",
+                "revision_date": "2024-01-01",
+                "matched_evidence_ids": ["leave-2024-evidence"],
+            }
+        ],
+    )
+    result["case"].update(
+        {
+            "as_of_date": "2025-06-01",
+            "expected_version_keys": ["handbook-2025"],
+            "gold_evidence_ids": ["leave-2025-evidence"],
+            "stale_evidence_ids": ["leave-2024-evidence"],
+        }
+    )
+
+    scored = score_case(result, top_k=3)
+
+    assert scored["case_status"] == "failed"
+    assert scored["version_comparison"]["expected_version_keys"] == [
+        "handbook-2025"
+    ]
+    assert scored["version_comparison"]["retrieved_version_keys"] == [
+        "handbook-2024"
+    ]
+    assert scored["evidence_comparison"]["missing_gold_evidence_ids"] == [
+        "leave-2025-evidence"
+    ]
+    diagnostics = {item["code"]: item for item in scored["diagnostics"]}
+    assert "STALE_EVIDENCE" in diagnostics
+    assert "VERSION_MISMATCH" in diagnostics
+    assert "MISSING_GOLD_EVIDENCE" in diagnostics
+    assert "handbook-2024" in diagnostics["VERSION_MISMATCH"]["message"]
+
+
+def test_answer_mismatch_diagnostic_includes_expected_and_generated_answers():
+    result = make_result(
+        answer="The policy allows 20 days.",
+        expected_answer="22 days",
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "leave-2025",
+                "matched_evidence_ids": ["gold-1"],
+            }
+        ],
+    )
+
+    scored = score_case(result, top_k=3)
+
+    diagnostics = {item["code"]: item for item in scored["diagnostics"]}
+    assert scored["case_status"] == "failed"
+    assert diagnostics["ANSWER_MISMATCH"]["details"] == {
+        "expected_answer": "22 days",
+        "actual_answer": "The policy allows 20 days.",
+    }
+
+
+def test_missing_expected_facts_are_explained_in_case_diagnostics():
+    result = make_result(answer="The farmer's bank account number is recorded.")
+    result["case"]["expected_facts"] = [
+        {
+            "fact_id": "bank_account",
+            "description": "Bank Account Number",
+            "match_any": ["bank account number"],
+        },
+        {
+            "fact_id": "aadhaar",
+            "description": "Aadhaar Number",
+            "match_any": ["aadhaar number"],
+        },
+    ]
+    result["retrieval"]["retrieved_chunks"] = [
+        {"rank": 1, "matched_evidence_ids": ["gold-1"]}
+    ]
+
+    scored = score_case(result, top_k=3)
+
+    diagnostics = {item["code"]: item for item in scored["diagnostics"]}
+    assert scored["case_status"] == "failed"
+    assert diagnostics["MISSING_EXPECTED_FACTS"]["details"]["missing_fact_ids"] == [
+        "aadhaar"
+    ]
+
+
+def test_correct_unanswerable_case_is_reported_as_passed():
+    result = make_result(
+        answerable=False,
+        answer="I couldn't find sufficient evidence to answer.",
+        expected_answer=None,
+    )
+
+    scored = score_case(result, top_k=3)
+
+    assert scored["case_status"] == "passed"
+    assert scored["diagnostics"] == []
+
+
+def test_retrieval_only_case_does_not_report_generation_or_citation_failures():
+    result = make_result(
+        answer="",
+        generation_status="skipped_retrieval_only",
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "chunk-1",
+                "matched_evidence_ids": ["gold-1"],
+                "revision_date": "2019-06-21",
+            }
+        ],
+    )
+    result["system"]["retrieval_only"] = True
+
+    scored = score_case(result, top_k=3)
+
+    assert scored["case_status"] == "passed"
+    assert scored["diagnostics"] == []
+    assert scored["answer_comparison"] is None
+
+
+def test_future_revision_diagnostic_includes_case_date_and_chunk():
+    result = make_result(
+        chunks=[
+            {
+                "rank": 1,
+                "chunk_id": "future-chunk",
+                "version_key": "handbook-2020",
+                "revision_date": "2020-01-01",
+                "matched_evidence_ids": ["gold-1"],
+            }
+        ],
+    )
+    result["case"]["as_of_date"] = "2019-06-21"
+
+    scored = score_case(result, top_k=3)
+
+    diagnostics = {item["code"]: item for item in scored["diagnostics"]}
+    assert scored["case_status"] == "failed"
+    assert diagnostics["FUTURE_REVISION"]["details"]["as_of_date"] == "2019-06-21"
+    assert diagnostics["FUTURE_REVISION"]["details"]["chunk_ranks"] == [1]
