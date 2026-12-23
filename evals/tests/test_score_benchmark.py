@@ -426,3 +426,22 @@ def test_future_revision_diagnostic_includes_case_date_and_chunk():
     assert scored["case_status"] == "failed"
     assert diagnostics["FUTURE_REVISION"]["details"]["as_of_date"] == "2019-06-21"
     assert diagnostics["FUTURE_REVISION"]["details"]["chunk_ranks"] == [1]
+
+
+
+def test_missing_expected_answer_is_not_scored_as_an_answer_mismatch():
+    result = make_result(
+        answer="A generated answer without a configured gold answer.",
+        expected_answer=None,
+    )
+    result["case"]["gold_evidence_ids"] = []
+
+    scored = score_case(result, top_k=3)
+
+    assert scored["expected_answer_match"] is None
+    assert scored["end_to_end_answer_success"] is None
+    assert scored["answer_comparison"] is None
+    assert scored["case_status"] == "not_evaluated"
+    assert "ANSWER_MISMATCH" not in {
+        item["code"] for item in scored["diagnostics"]
+    }

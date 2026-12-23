@@ -621,7 +621,11 @@ def build_case_diagnostics(
                 "generated_answer": answer,
                 "matched": answer_match,
             }
-            if not retrieval_only and answerable
+            if (
+                not retrieval_only
+                and answerable
+                and case.get("expected_answer") is not None
+            )
             else None
         ),
     }
@@ -825,7 +829,7 @@ def score_case(result: dict, top_k: int) -> dict:
                     in normalize_text(
                         normalize_dates_for_comparison(answer)
                     )
-                    if expected_answer else False
+                    if expected_answer else None
                 )
             else:
                 # Generation failure is not an answer-quality judgment.
