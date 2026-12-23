@@ -21,6 +21,7 @@ PolicyLens evaluates a RAG system against benchmark cases and annotated evidence
 - **Temporal evaluation:** record stale or future revisions relative to a case's `as_of_date`; the PolicyLens adapter can select the latest available document version for that date when temporal filtering is enabled.
 - **Multiple retrieval strategies:** the PolicyLens adapter exposes vector, keyword, keyword-phrase, and hybrid retrieval.
 - **Answer and abstention evaluation:** score generated answers, unanswerable cases, and optional expected-fact annotations.
+- **Per-case diagnostics:** explain stale/future evidence, version mismatches, missing gold evidence, answer/fact mismatches, citation problems, and generation failures in the score report and CLI output.
 - **Citation evaluation:** preserve structured citations in benchmark results, map them to retrieved contexts, and detect citations that do not refer to a returned context. Older `[S1]`-style answer citations are also supported by the scorer.
 - **Reproducible outputs:** write one JSON object per case to JSONL and produce a separate JSON score summary.
 
@@ -322,6 +323,15 @@ The scorer reports metrics where the run mode and benchmark annotations provide 
 | Non-truncated generation rate | Fraction of successful generations with a recognized finish reason that indicates a normal stop rather than a length limit; unknown finish reasons are excluded |
 
 Some metrics are `N/A` in retrieval-only mode. Expected-answer and expected-fact checks use configured text/phrase matching; they are not a semantic judge of whether an answer is fully correct. Likewise, a normal generation stop means the provider did not report a length truncation; it does not prove that the answer is complete or factually correct.
+
+
+### Per-case diagnostics
+
+Each scored case includes a case_status value (passed, failed, or not_evaluated), a structured diagnostics list, and comparisons of expected versus retrieved versions and evidence. The CLI prints these case-level explanations after the aggregate metrics. The same fields are included in the _scores.json file and are available through the detailed evaluation API response.
+
+Diagnostic codes include STALE_EVIDENCE, FUTURE_REVISION, VERSION_MISMATCH, EXPECTED_VERSION_NOT_RETRIEVED, MISSING_GOLD_EVIDENCE, ANSWER_MISMATCH, MISSING_EXPECTED_FACTS, GOLD_EVIDENCE_NOT_CITED, INVALID_CITATION, and GENERATION_FAILED. A warning such as NO_GOLD_EVIDENCE_ANNOTATION does not fail a case, but indicates that part of the evaluation could not be measured.
+
+For answerable cases, an expected answer or gold-evidence annotation is needed for a meaningful pass/fail result. Retrieval-only runs do not judge generated answers, abstentions, or citations. These diagnostics explain the configured benchmark checks; they are not a semantic or entailment judge.
 
 ## Observed local runs
 
