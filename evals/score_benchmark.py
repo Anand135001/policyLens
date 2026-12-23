@@ -877,7 +877,7 @@ def score_case(result: dict, top_k: int) -> dict:
         # Fall back to [S1], [S2] markers for older result files.
         structured_citations = generation.get("citations") or []
 
-        cited_gold_evidence = False if answerable else None
+        cited_gold_evidence = False if answerable and gold_ids else None
         invalid_citations = []
 
         if structured_citations:

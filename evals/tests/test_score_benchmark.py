@@ -441,6 +441,7 @@ def test_missing_expected_answer_is_not_scored_as_an_answer_mismatch():
     assert scored["expected_answer_match"] is None
     assert scored["end_to_end_answer_success"] is None
     assert scored["answer_comparison"] is None
+    assert scored["gold_evidence_citation_covered"] is None
     assert scored["case_status"] == "not_evaluated"
     assert "ANSWER_MISMATCH" not in {
         item["code"] for item in scored["diagnostics"]
