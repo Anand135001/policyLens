@@ -216,10 +216,11 @@ def test_start_external_evaluation_rejects_invalid_jsonl(monkeypatch):
     )
 
     files = {
-        "documents_file": ("documents.jsonl", "not-json\n", "application/json"),
+        "documents_file": ("documents.jsonl", "{}\n", "application/json"),
         "versions_file": ("versions.jsonl", "{}\n", "application/json"),
         "evidence_file": ("evidence.jsonl", "{}\n", "application/json"),
-        "cases_file": ("cases.jsonl", "{}\n", "application/json"),
+        # cases.jsonl is parsed before evidence and document annotations.
+        "cases_file": ("cases.jsonl", "not-json\n", "application/json"),
     }
 
     response = client.post(
