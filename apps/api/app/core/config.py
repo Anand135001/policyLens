@@ -64,6 +64,11 @@ class Settings(BaseSettings):
         validation_alias="OPENROUTER_API_KEY",
     )
     
+    # The UI runner is deliberately local-development-only until authenticated,
+    # isolated execution is available for hosted deployments.
+    external_evaluations_enabled: bool = False
+    allow_private_rag_endpoints: bool = False
+
     openrouter_model: str = Field(
         default="openrouter/free",
         validation_alias="OPENROUTER_MODEL",
