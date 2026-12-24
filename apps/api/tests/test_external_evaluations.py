@@ -233,3 +233,22 @@ def test_start_external_evaluation_rejects_invalid_jsonl(monkeypatch):
 
     assert response.status_code == 422
     assert "Invalid JSON" in response.json()["detail"]
+
+
+def test_external_endpoint_rejects_invalid_port(monkeypatch):
+    monkeypatch.setattr(
+        external,
+        "_settings",
+        lambda: development_settings(),
+    )
+
+    response = client.post(
+        "/api/v1/evaluations/external/test",
+        data={
+            "endpoint": "http://127.0.0.1:99999/query",
+            "test_question": "Test question",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "invalid port" in response.json()["detail"]
