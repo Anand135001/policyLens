@@ -32,7 +32,7 @@ function formatDuration(value: number | null | undefined) {
 
 function formatRunDate(runId: string) {
   const match = runId.match(
-    /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/
+    /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:_[A-Za-z0-9]+)?$/
   );
 
   if (!match) return runId;
