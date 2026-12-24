@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -16,6 +16,7 @@ import {
   type EvaluationCase,
 } from "../lib/api";
 
+import ExternalRagEvaluation from "../components/ExternalRagEvaluation";
 import "./Evaluations.css";
 
 function formatPercent(value: number | null | undefined) {
@@ -124,7 +125,7 @@ function EvaluationsPage() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
   // Load all benchmark run summaries.
-  async function loadRuns() {
+  const loadRuns = useCallback(async () => {
     setLoadingRuns(true);
     setListError(null);
     setDetailRefreshKey((current) => current + 1);
@@ -150,7 +151,7 @@ function EvaluationsPage() {
     } finally {
       setLoadingRuns(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -266,6 +267,8 @@ function EvaluationsPage() {
           Refresh
         </button>
       </section>
+
+      <ExternalRagEvaluation onRunCompleted={loadRuns} />
 
       {listError && (
         <div className="evaluation-error">
