@@ -125,7 +125,7 @@ function EvaluationsPage() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
   // Load all benchmark run summaries.
-  const loadRuns = useCallback(async () => {
+  const loadRuns = useCallback(async (preferredRunId?: string) => {
     setLoadingRuns(true);
     setListError(null);
     setDetailRefreshKey((current) => current + 1);
@@ -136,6 +136,9 @@ function EvaluationsPage() {
       setRuns(response.runs);
 
       setSelectedRunId((current) => {
+        if (preferredRunId && response.runs.some((run) => run.run_id === preferredRunId)) {
+          return preferredRunId;
+        }
         if (current && response.runs.some((run) => run.run_id === current)) {
           return current;
         }
