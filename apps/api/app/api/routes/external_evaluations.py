@@ -400,6 +400,7 @@ async def start_external_evaluation(
 ):
     _require_feature()
     safe_endpoint = _validate_endpoint(endpoint, bearer_token=bearer_token)
+    safe_project_name = _safe_project_name(project_name)
 
     if not 0.5 <= timeout_seconds <= MAX_TIMEOUT_SECONDS:
         raise HTTPException(
@@ -454,7 +455,7 @@ async def start_external_evaluation(
     _EXECUTOR.submit(
         _execute_job,
         job_id=job_id,
-        project_name=_safe_project_name(project_name),
+        project_name=safe_project_name,
         endpoint=safe_endpoint,
         bearer_token=bearer_token,
         timeout_seconds=timeout_seconds,
