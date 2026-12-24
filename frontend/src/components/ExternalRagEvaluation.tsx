@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -130,7 +131,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
     setJobError(null);
   }
 
-  async function handleTestConnection(event: React.FormEvent<HTMLFormElement>) {
+  async function handleTestConnection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTestingConnection(true);
     setConnection(null);
