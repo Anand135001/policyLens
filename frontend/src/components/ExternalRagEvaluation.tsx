@@ -20,7 +20,7 @@ import {
 } from "../lib/api";
 
 type Props = {
-  onRunCompleted: () => void;
+  onRunCompleted: (runId?: string) => void;
 };
 
 type BenchmarkFiles = {
@@ -106,7 +106,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
 
         if (updated.status === "succeeded") {
           window.clearInterval(interval);
-          onRunCompletedRef.current();
+          onRunCompletedRef.current(updated.run_id ?? undefined);
         } else if (updated.status === "failed") {
           window.clearInterval(interval);
         }
