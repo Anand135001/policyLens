@@ -72,9 +72,16 @@ def _require_feature() -> None:
 
 def _validate_endpoint(endpoint: str, *, bearer_token: str | None = None) -> str:
     endpoint = endpoint.strip()
-    parsed = urlsplit(endpoint)
+    try:
+        parsed = urlsplit(endpoint)
+        host = parsed.hostname
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a valid HTTP(S) endpoint URL.",
+        ) from exc
 
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    if parsed.scheme not in {"http", "https"} or not host:
         raise HTTPException(
             status_code=422,
             detail="Enter an absolute HTTP(S) endpoint URL.",
@@ -90,7 +97,6 @@ def _validate_endpoint(endpoint: str, *, bearer_token: str | None = None) -> str
             detail="Endpoint URLs must not contain fragments.",
         )
 
-    host = parsed.hostname
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
     except ValueError as exc:
