@@ -312,3 +312,92 @@ export function getEvaluation(runId: string) {
     `/evaluations/${encodeURIComponent(runId)}`,
   );
 }
+
+
+export interface ExternalEvaluationStatus {
+  enabled: boolean;
+  environment: string;
+  local_development_only: boolean;
+  message: string;
+}
+
+export interface ExternalConnectionTestResponse {
+  status: "connected";
+  endpoint_host: string;
+  retrieved_context_count: number;
+  message: string;
+}
+
+export interface ExternalEvaluationJob {
+  job_id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  project_name: string;
+  run_id: string | null;
+  case_count: number;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  score_file?: string;
+}
+
+export function getExternalEvaluationStatus() {
+  return apiRequest<ExternalEvaluationStatus>("/evaluations/external/status");
+}
+
+export function testExternalRagConnection(payload: {
+  endpoint: string;
+  testQuestion: string;
+  bearerToken?: string;
+  timeoutSeconds: number;
+  topK: number;
+}) {
+  const body = new FormData();
+  body.append("endpoint", payload.endpoint);
+  body.append("test_question", payload.testQuestion);
+  body.append("timeout_seconds", String(payload.timeoutSeconds));
+  body.append("top_k", String(payload.topK));
+  if (payload.bearerToken) body.append("bearer_token", payload.bearerToken);
+
+  return apiRequest<ExternalConnectionTestResponse>("/evaluations/external/test", {
+    method: "POST",
+    body,
+  });
+}
+
+export function startExternalEvaluation(payload: {
+  endpoint: string;
+  projectName: string;
+  bearerToken?: string;
+  timeoutSeconds: number;
+  topK: number;
+  mode: "full" | "retrieval-only";
+  documentsFile: File;
+  versionsFile: File;
+  evidenceFile: File;
+  casesFile: File;
+}) {
+  const body = new FormData();
+  body.append("endpoint", payload.endpoint);
+  body.append("project_name", payload.projectName);
+  body.append("timeout_seconds", String(payload.timeoutSeconds));
+  body.append("top_k", String(payload.topK));
+  body.append("mode", payload.mode);
+  if (payload.bearerToken) body.append("bearer_token", payload.bearerToken);
+  body.append("documents_file", payload.documentsFile);
+  body.append("versions_file", payload.versionsFile);
+  body.append("evidence_file", payload.evidenceFile);
+  body.append("cases_file", payload.casesFile);
+
+  return apiRequest<{ job_id: string; status: "queued"; case_count: number }>(
+    "/evaluations/external/runs",
+    { method: "POST", body },
+  );
+}
+
+export function getExternalEvaluationJob(jobId: string) {
+  return apiRequest<ExternalEvaluationJob>(
+    "/evaluations/external/jobs/" + encodeURIComponent(jobId),
+  );
+}
