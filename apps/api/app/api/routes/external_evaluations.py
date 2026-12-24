@@ -91,6 +91,14 @@ def _validate_endpoint(endpoint: str, *, bearer_token: str | None = None) -> str
         )
 
     host = parsed.hostname
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="The endpoint URL contains an invalid port.",
+        ) from exc
+
     settings = _settings()
 
     if not settings.allow_private_rag_endpoints:
@@ -99,7 +107,7 @@ def _validate_endpoint(endpoint: str, *, bearer_token: str | None = None) -> str
                 item[4][0]
                 for item in socket.getaddrinfo(
                     host,
-                    parsed.port or (443 if parsed.scheme == "https" else 80),
+                    port,
                     type=socket.SOCK_STREAM,
                 )
             }
