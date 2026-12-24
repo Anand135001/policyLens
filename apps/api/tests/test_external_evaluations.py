@@ -136,28 +136,63 @@ def test_external_runner_can_be_disabled(monkeypatch):
 
 def test_start_external_evaluation_validates_uploaded_benchmark_and_tracks_job(
     monkeypatch,
+    tmp_path,
 ):
+    from datetime import date
+    import json
+
+    from evals.schemas.rag import Citation, RAGResponse, RetrievedContext
+
     monkeypatch.setattr(
         external,
         "_settings",
         lambda: development_settings(),
     )
     monkeypatch.setattr(external, "_JOBS", {})
+    monkeypatch.setattr(external, "RUNS_DIR", tmp_path / "runs")
 
     class ImmediateExecutor:
         def submit(self, function, **kwargs):
             function(**kwargs)
 
-    def complete_job(*, job_id, **kwargs):
-        external._update_job(
-            job_id,
-            status="succeeded",
-            run_id="20261224_120000_ab12cd",
-            completed_at="2026-12-24T12:00:00+00:00",
-        )
+    class FakeAdapter:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def query(self, request):
+            assert request.question == "How much leave?"
+            return RAGResponse(
+                answer="Employees receive 20 days of paid annual leave. [S1]",
+                retrieved_contexts=[
+                    RetrievedContext(
+                        context_id="chunk-1",
+                        text="Employees receive 20 days of paid annual leave.",
+                        document_key="handbook",
+                        version_key="v1",
+                        revision_date=date(2025, 1, 1),
+                        page_numbers=[1],
+                        section="Leave",
+                        rank=1,
+                        score=0.95,
+                    )
+                ],
+                citations=[
+                    Citation(citation_id="S1", context_id="chunk-1")
+                ],
+                metadata={
+                    "generation_status": "generated",
+                    "timing_ms": {"retrieval": 2.0, "generation": 3.0},
+                },
+            )
 
     monkeypatch.setattr(external, "_EXECUTOR", ImmediateExecutor())
-    monkeypatch.setattr(external, "_execute_job", complete_job)
+    monkeypatch.setattr(external, "HttpRAGAdapter", FakeAdapter)
 
     files = {
         "documents_file": (
@@ -204,8 +239,17 @@ def test_start_external_evaluation_validates_uploaded_benchmark_and_tracks_job(
     )
 
     assert job_response.status_code == 200
-    assert job_response.json()["status"] == "succeeded"
-    assert job_response.json()["run_id"] == "20261224_120000_ab12cd"
+    job = job_response.json()
+    assert job["status"] == "succeeded"
+    assert job["run_id"]
+    assert job["case_count"] == 1
+
+    score_path = tmp_path / "runs" / job["score_file"]
+    assert score_path.is_file()
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    assert score["case_count"] == 1
+    assert score["cases"][0]["case_id"] == "c1"
+    assert score["cases"][0]["case_status"] == "passed"
 
 
 def test_start_external_evaluation_rejects_invalid_jsonl(monkeypatch):
