@@ -90,8 +90,14 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
     };
   }, []);
 
+  const activeJobId = job?.job_id;
+  const activeJobStatus = job?.status;
+
   useEffect(() => {
-    if (!job || (job.status !== "queued" && job.status !== "running")) {
+    if (
+      !activeJobId ||
+      (activeJobStatus !== "queued" && activeJobStatus !== "running")
+    ) {
       return;
     }
 
@@ -101,7 +107,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
       polling = true;
 
       try {
-        const updated = await getExternalEvaluationJob(job.job_id);
+        const updated = await getExternalEvaluationJob(activeJobId);
         setJob(updated);
 
         if (updated.status === "succeeded") {
@@ -122,7 +128,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
     }, 1800);
 
     return () => window.clearInterval(interval);
-  }, [job?.job_id, job?.status]);
+  }, [activeJobId, activeJobStatus]);
 
   function invalidateConnection() {
     setConnection(null);
