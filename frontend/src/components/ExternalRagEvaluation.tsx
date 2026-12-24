@@ -219,6 +219,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
   }
 
   const allFilesSelected = Object.values(files).every(Boolean);
+  const isJobActive = job?.status === "queued" || job?.status === "running";
   const canStart =
     Boolean(connection) &&
     allFilesSelected &&
@@ -280,6 +281,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
               <input
                 type="url"
                 required
+                disabled={isJobActive}
                 value={endpoint}
                 placeholder="http://127.0.0.1:8000/query"
                 onChange={(event) => {
@@ -294,6 +296,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
               <input
                 type="text"
                 required
+                disabled={isJobActive}
                 value={testQuestion}
                 onChange={(event) => {
                   setTestQuestion(event.target.value);
@@ -308,6 +311,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                 <input
                   type="password"
                   autoComplete="off"
+                  disabled={isJobActive}
                   value={bearerToken}
                   placeholder="Token for Authorization header"
                   onChange={(event) => {
@@ -322,6 +326,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                 <input
                   type="number"
                   min="0.5"
+                  disabled={isJobActive}
                   max="120"
                   step="0.5"
                   value={timeoutSeconds}
@@ -337,6 +342,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                 <input
                   type="number"
                   min="1"
+                  disabled={isJobActive}
                   max="50"
                   value={topK}
                   onChange={(event) => {
@@ -351,7 +357,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
               <button
                 type="submit"
                 className="external-primary-button"
-                disabled={testingConnection || !endpoint.trim() || !testQuestion.trim()}
+                disabled={testingConnection || isJobActive || !endpoint.trim() || !testQuestion.trim()}
               >
                 {testingConnection ? (
                   <LoaderCircle size={16} className="spin" />
@@ -407,6 +413,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                     <input
                       type="file"
                       accept=".jsonl,application/x-ndjson"
+                      disabled={isJobActive}
                       onChange={(event) => {
                         const file = event.target.files?.[0] ?? null;
                         setFiles((current) => ({ ...current, [key]: file }));
@@ -427,6 +434,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                   <input
                     value={projectName}
                     maxLength={80}
+                    disabled={isJobActive}
                     onChange={(event) => setProjectName(event.target.value)}
                   />
                 </label>
@@ -435,6 +443,7 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
                   <span>Evaluation mode</span>
                   <select
                     value={mode}
+                    disabled={isJobActive}
                     onChange={(event) =>
                       setMode(event.target.value as "full" | "retrieval-only")
                     }
