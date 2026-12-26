@@ -228,6 +228,8 @@ export interface EvaluationRunSummary {
 
   answerable_case_count: number;
   unanswerable_case_count: number;
+  case_status_counts?: Record<string, number> | null;
+  diagnostic_counts?: Record<string, number> | null;
 }
 
 export interface EvaluationRunListResponse {
@@ -245,8 +247,41 @@ export interface ProviderAttempt {
   error_category?: string | null;
 }
 
+export interface EvaluationDiagnostic {
+  code: string;
+  severity: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
 export interface EvaluationCase {
   case_id: string;
+  case_status?: string;
+  diagnostics?: EvaluationDiagnostic[];
+  stale_evidence_found?: boolean;
+  future_revision_found?: boolean;
+  temporal_violation?: boolean;
+  version_comparison?: {
+    expected_version_keys?: string[];
+    retrieved_version_keys?: string[];
+    retrieved_versions?: Array<{
+      version_key: string;
+      version_label?: string | null;
+      revision_date?: string | null;
+    }>;
+  };
+  evidence_comparison?: {
+    expected_gold_evidence_ids?: string[];
+    retrieved_evidence_ids?: string[];
+    retrieved_gold_evidence_ids?: string[];
+    missing_gold_evidence_ids?: string[];
+    retrieved_stale_evidence_ids?: string[];
+  };
+  answer_comparison?: {
+    expected_answer?: string | null;
+    generated_answer?: string | null;
+    matched?: boolean | null;
+  } | null;
   generation_status: string;
 
   recall_at_k: number | null;
