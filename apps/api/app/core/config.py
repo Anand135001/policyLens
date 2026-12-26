@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     external_evaluations_enabled: bool = False
     allow_private_rag_endpoints: bool = False
     external_evaluation_encryption_key: SecretStr | None = None
+    external_evaluation_lease_seconds: int = Field(default=60, ge=10, le=3600)
 
     openrouter_model: str = Field(
         default="openrouter/free",
