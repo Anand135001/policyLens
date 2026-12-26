@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         "testing",
         "staging",
         "production",
-    ] = "development"
+    ] = "production"
 
     model_config = SettingsConfigDict(
         env_file= PROJECT_ROOT / ".env",
