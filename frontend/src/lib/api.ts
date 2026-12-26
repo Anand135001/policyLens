@@ -286,6 +286,10 @@ export interface EvaluationCase {
     generated_answer?: string | null;
     matched?: boolean | null;
   } | null;
+  generation?: {
+    status?: string | null;
+    answer?: string | null;
+  } | null;
   generation_status: string;
 
   recall_at_k: number | null;
