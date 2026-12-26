@@ -97,6 +97,59 @@ def _build_run_summary(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _enrich_case_generations(
+    data: dict[str, Any],
+    score_path: Path,
+) -> dict[str, Any]:
+    """Restore generated response text from the corresponding raw run JSONL.
+
+    Score reports omit answer-comparison data for unanswerable cases because
+    answer matching does not apply. The raw run record still contains the
+    actual response, including a correct abstention.
+    """
+    raw_run_path = score_path.with_name(
+        score_path.name.removesuffix("_scores.json") + ".jsonl"
+    )
+    if not raw_run_path.is_file():
+        return data
+
+    generations: dict[str, dict[str, Any]] = {}
+    try:
+        with raw_run_path.open("r", encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+                case = record.get("case")
+                generation = record.get("generation")
+                if not isinstance(case, dict) or not isinstance(generation, dict):
+                    continue
+
+                case_id = case.get("case_id")
+                if isinstance(case_id, str) and case_id:
+                    generations[case_id] = {
+                        "status": generation.get("status"),
+                        "answer": generation.get("answer"),
+                    }
+    except OSError:
+        # Keep the score report usable when an old raw run file is unavailable.
+        return data
+
+    for scored_case in data.get("cases", []):
+        if not isinstance(scored_case, dict):
+            continue
+        case_id = scored_case.get("case_id")
+        generation = generations.get(case_id) if isinstance(case_id, str) else None
+        if generation is not None:
+            scored_case["generation"] = generation
+
+    return data
+
+
 @router.get("/", summary="List benchmark evaluation runs")
 def list_evaluations():
     """Return summary metrics for all available benchmark runs."""
@@ -129,7 +182,7 @@ def get_evaluation(run_id: str):
         data = _load_score_file(path)
 
         if data["run_id"] == run_id:
-            return data
+            return _enrich_case_generations(data, path)
 
     raise HTTPException(
         status_code=404,
