@@ -359,6 +359,7 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
   const caseChangeCounts = useMemo(() => ({
     regressed: caseComparisons.filter((item) => item.change === "regressed").length,
     improved: caseComparisons.filter((item) => item.change === "improved").length,
+    changed: caseComparisons.filter((item) => item.change === "changed").length,
     added: caseComparisons.filter((item) => item.change === "added").length,
     removed: caseComparisons.filter((item) => item.change === "removed").length,
     unchanged: caseComparisons.filter((item) => item.change === "unchanged").length,
@@ -479,6 +480,10 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
                 <div>
                   <strong className="change-value-improved">{caseChangeCounts.improved}</strong>
                   <span>Improved</span>
+                </div>
+                <div>
+                  <strong>{caseChangeCounts.changed}</strong>
+                  <span>Other changes</span>
                 </div>
                 <div>
                   <strong>{caseChangeCounts.unchanged}</strong>
