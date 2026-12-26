@@ -353,6 +353,29 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
         "The runs do not contain identical case sets (" + shared + " shared cases). Case-level changes are shown only where a matching case ID exists."
       );
     }
+
+    const baselineById = new Map(baseline.cases.map((item) => [item.case_id, item]));
+    const annotationsChanged = comparison.cases.some((item) => {
+      const previous = baselineById.get(item.case_id);
+      if (!previous) return false;
+      const previousVersions = [...(previous.version_comparison?.expected_version_keys ?? [])].sort();
+      const currentVersions = [...(item.version_comparison?.expected_version_keys ?? [])].sort();
+      const previousEvidence = [...(previous.evidence_comparison?.expected_gold_evidence_ids ?? [])].sort();
+      const currentEvidence = [...(item.evidence_comparison?.expected_gold_evidence_ids ?? [])].sort();
+
+      return previous.question !== item.question ||
+        previous.as_of_date !== item.as_of_date ||
+        previous.answerable !== item.answerable ||
+        previous.expected_answer !== item.expected_answer ||
+        JSON.stringify(previousVersions) !== JSON.stringify(currentVersions) ||
+        JSON.stringify(previousEvidence) !== JSON.stringify(currentEvidence);
+    });
+    if (annotationsChanged) {
+      warnings.push(
+        "At least one shared case ID has different question text or benchmark annotations. Metric changes may reflect a changed benchmark as well as a changed RAG system."
+      );
+    }
+
     return warnings;
   }, [baseline, comparison]);
 
