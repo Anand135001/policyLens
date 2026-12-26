@@ -246,3 +246,12 @@ def test_separate_worker_executes_persisted_job_and_saves_score(
     assert score["case_count"] == 1
     assert score["cases"][0]["case_id"] == "case-1"
     assert score["cases"][0]["case_status"] == "passed"
+
+
+
+def test_worker_heartbeat_interval_is_shorter_than_lease():
+    from app.services.external_evaluation_worker import _heartbeat_interval
+
+    assert _heartbeat_interval(15) == 5
+    assert _heartbeat_interval(60) == 15
+    assert _heartbeat_interval(10) >= 1
