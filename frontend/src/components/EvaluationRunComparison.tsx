@@ -109,6 +109,10 @@ function getCaseStatus(item: EvaluationCase | undefined) {
   return item?.case_status ?? "unknown";
 }
 
+function diagnosticKey(item: EvaluationDiagnostic) {
+  return item.code + ":" + item.message;
+}
+
 function getCaseChange(
   baseline: EvaluationCase | undefined,
   comparison: EvaluationCase | undefined,
@@ -123,11 +127,22 @@ function getCaseChange(
   if (before === "failed" && after === "passed") return "improved";
   if (before !== after) return "changed";
 
-  const beforeCodes = new Set((baseline.diagnostics ?? []).map((item) => item.code));
-  const afterCodes = new Set((comparison.diagnostics ?? []).map((item) => item.code));
+  const beforeDiagnostics = new Set((baseline.diagnostics ?? []).map(diagnosticKey));
+  const afterDiagnostics = new Set((comparison.diagnostics ?? []).map(diagnosticKey));
+  const beforeVersions = [...(baseline.version_comparison?.retrieved_version_keys ?? [])].sort();
+  const afterVersions = [...(comparison.version_comparison?.retrieved_version_keys ?? [])].sort();
+  const beforeEvidence = [...(baseline.evidence_comparison?.retrieved_evidence_ids ?? [])].sort();
+  const afterEvidence = [...(comparison.evidence_comparison?.retrieved_evidence_ids ?? [])].sort();
+
   if (
-    [...afterCodes].some((code) => !beforeCodes.has(code)) ||
-    [...beforeCodes].some((code) => !afterCodes.has(code))
+    [...afterDiagnostics].some((key) => !beforeDiagnostics.has(key)) ||
+    [...beforeDiagnostics].some((key) => !afterDiagnostics.has(key)) ||
+    JSON.stringify(beforeVersions) !== JSON.stringify(afterVersions) ||
+    JSON.stringify(beforeEvidence) !== JSON.stringify(afterEvidence) ||
+    baseline.answer_comparison?.generated_answer !== comparison.answer_comparison?.generated_answer ||
+    baseline.generation_status !== comparison.generation_status ||
+    baseline.expected_answer_match !== comparison.expected_answer_match ||
+    baseline.gold_evidence_citation_covered !== comparison.gold_evidence_citation_covered
   ) {
     return "changed";
   }
@@ -326,16 +341,16 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
       const after = comparisonCases.get(caseId);
       const beforeDiagnostics = before?.diagnostics ?? [];
       const afterDiagnostics = after?.diagnostics ?? [];
-      const beforeCodes = new Set(beforeDiagnostics.map((item) => item.code));
-      const afterCodes = new Set(afterDiagnostics.map((item) => item.code));
+      const beforeCodes = new Set(beforeDiagnostics.map(diagnosticKey));
+      const afterCodes = new Set(afterDiagnostics.map(diagnosticKey));
 
       return {
         caseId,
         baseline: before,
         comparison: after,
         change: getCaseChange(before, after),
-        newDiagnostics: afterDiagnostics.filter((item) => !beforeCodes.has(item.code)),
-        resolvedDiagnostics: beforeDiagnostics.filter((item) => !afterCodes.has(item.code)),
+        newDiagnostics: afterDiagnostics.filter((item) => !beforeCodes.has(diagnosticKey(item))),
+        resolvedDiagnostics: beforeDiagnostics.filter((item) => !afterCodes.has(diagnosticKey(item))),
       };
     });
   }, [baseline, comparison]);
