@@ -298,7 +298,7 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
     setBaselineId((current) =>
       current && runs.some((run) => run.run_id === current)
         ? current
-        : runs[runs.length - 1].run_id
+        : runs[1].run_id
     );
     setComparisonId((current) =>
       current && runs.some((run) => run.run_id === current) && current !== baselineId
