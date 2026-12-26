@@ -629,6 +629,24 @@
   font-size: 11px;
 }
 
+.external-worker-notice {
+  margin-bottom: 12px;
+}
+
+.external-worker-notice pre {
+  margin: 5px 0 0;
+  padding: 9px 10px;
+  border: 1px solid #eadfc9;
+  border-radius: 6px;
+  background: #fff;
+  color: #655438;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .external-divider {
   height: 1px;
   margin: 2px 0;
