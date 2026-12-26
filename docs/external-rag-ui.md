@@ -6,9 +6,11 @@ outside PolicyLens; the API endpoint is called for each benchmark case.
 
 ## Enable the local workflow
 
-This first UI runner is for local development only. It is not safe to expose
-as a public hosted service: workspaces are not authenticated, jobs are held in
-process memory, and execution is not isolated from the API process.
+This UI runner is for local development only. It is not safe to expose as a
+public hosted service: workspaces are not authenticated, there is no tenant
+isolation, and the worker process is not sandboxed from the host network or
+internal services. Job state is persisted in PostgreSQL, but this does not
+make an unauthenticated shared endpoint runner safe for hosted use.
 
 Copy the local environment template and keep these settings enabled only while
 running PolicyLens locally:
@@ -153,14 +155,16 @@ following:
 2. **Secret lifecycle:** store connection credentials in a secret manager or
    encrypted secret store, expose them only to the worker for the duration of a
    run, rotate/revoke them, and never persist tokens in logs or report metadata.
-3. **Isolated outbound execution:** run evaluations in a separate worker or
-   customer-side runner, not in the public API process. Enforce egress policy
-   outside the application process, block cloud metadata and internal control
-   planes, validate every redirect/target, and defend against DNS rebinding.
-   A one-time DNS check in the API is not sufficient SSRF protection.
-4. **Durable orchestration:** persistent job state, a queue, cancellation,
-   worker leases/recovery, per-workspace concurrency limits, and artifact
-   ownership/retention.
+3. **Isolated outbound execution:** the local worker is a separate process,
+   but it is not sandboxed. Hosted execution needs a dedicated sandbox or
+   customer-side runner. Enforce egress policy outside the application process,
+   block cloud metadata and internal control planes, validate every
+   redirect/target, and defend against DNS rebinding. A one-time DNS check in
+   the API is not sufficient SSRF protection.
+4. **Multi-tenant orchestration controls:** cancellation, per-workspace
+   concurrency limits, worker fleet observability/recovery, artifact ownership
+   and retention, and per-tenant queue quotas. The local PostgreSQL queue and
+   lease recovery are implemented, but they are not tenant-aware.
 5. **Abuse and resource controls:** limits on runtime, response bytes, cases,
    total upload size, concurrency, and outbound bandwidth, plus audit logging
    and redaction.
