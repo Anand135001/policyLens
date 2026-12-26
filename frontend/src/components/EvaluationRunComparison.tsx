@@ -140,6 +140,7 @@ function getCaseChange(
     JSON.stringify(beforeVersions) !== JSON.stringify(afterVersions) ||
     JSON.stringify(beforeEvidence) !== JSON.stringify(afterEvidence) ||
     baseline.answer_comparison?.generated_answer !== comparison.answer_comparison?.generated_answer ||
+    baseline.generation?.answer !== comparison.generation?.answer ||
     baseline.generation_status !== comparison.generation_status ||
     baseline.expected_answer_match !== comparison.expected_answer_match ||
     baseline.gold_evidence_citation_covered !== comparison.gold_evidence_citation_covered
@@ -180,7 +181,9 @@ function getExpectedEvidenceIds(item: EvaluationCase | undefined) {
 }
 
 function getAnswer(item: EvaluationCase | undefined) {
-  return item?.answer_comparison?.generated_answer ?? "No generated answer";
+  return item?.answer_comparison?.generated_answer ??
+    item?.generation?.answer ??
+    "No generated answer";
 }
 
 function getExpectedAnswer(item: EvaluationCase | undefined) {
