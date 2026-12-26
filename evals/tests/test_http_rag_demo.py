@@ -51,3 +51,20 @@ def test_demo_http_rag_abstains_when_no_evidence_is_available():
     assert body["retrieved_contexts"] == []
     assert body["metadata"]["generation_status"] == "abstained_no_retrieved_chunks"
     assert "couldn't find sufficient evidence" in body["answer"].casefold()
+
+
+
+def test_demo_query_delay_is_disabled_by_default_and_bounded(monkeypatch):
+    from examples.http_rag_demo.app import _query_delay_seconds
+
+    monkeypatch.delenv("POLICYLENS_DEMO_QUERY_DELAY_SECONDS", raising=False)
+    assert _query_delay_seconds() == 0
+
+    monkeypatch.setenv("POLICYLENS_DEMO_QUERY_DELAY_SECONDS", "7.5")
+    assert _query_delay_seconds() == 7.5
+
+    monkeypatch.setenv("POLICYLENS_DEMO_QUERY_DELAY_SECONDS", "100")
+    assert _query_delay_seconds() == 30
+
+    monkeypatch.setenv("POLICYLENS_DEMO_QUERY_DELAY_SECONDS", "invalid")
+    assert _query_delay_seconds() == 0
