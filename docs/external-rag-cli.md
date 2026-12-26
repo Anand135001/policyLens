@@ -185,4 +185,14 @@ A deterministic HTTP RAG service and its annotated benchmark live in examples/ht
 
 ## Current scope
 
-This milestone provides HTTP connections through the CLI. The existing Python RAGAdapter protocol and LangChain example remain available for in-process integrations. A web-based connection manager and server-side evaluation orchestration remain follow-up work.
+PolicyLens provides both the CLI workflow and a local-development UI workflow
+for external HTTP RAG applications. The UI stores evaluation jobs and
+benchmark annotations in PostgreSQL and executes them through a separate
+lease-based worker process; see [the external RAG UI guide](external-rag-ui.md)
+for local setup.
+
+The Python RAGAdapter protocol and LangChain example remain available for
+in-process integrations. The UI worker is not yet a hosted multi-tenant
+execution service: authentication, workspace ownership, secret-manager
+integration, sandboxing, and network egress isolation remain deployment
+blockers.
