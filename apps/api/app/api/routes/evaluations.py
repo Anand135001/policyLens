@@ -42,6 +42,8 @@ SUMMARY_FIELDS = (
     "expected_fact_micro_coverage",
     "answerable_case_count",
     "unanswerable_case_count",
+    "case_status_counts",
+    "diagnostic_counts",
 )
 
 
