@@ -17,6 +17,7 @@ import {
 } from "../lib/api";
 
 import ExternalRagEvaluation from "../components/ExternalRagEvaluation";
+import EvaluationRunComparison from "../components/EvaluationRunComparison";
 import "./Evaluations.css";
 
 function formatPercent(value: number | null | undefined) {
@@ -313,6 +314,7 @@ function EvaluationsPage() {
                   <th>Benchmark run</th>
                   <th>System</th>
                   <th>Cases</th>
+                  <th>Outcome</th>
                   <th>Recall@K</th>
                   <th>MRR</th>
                   <th>Generation</th>
@@ -345,6 +347,12 @@ function EvaluationsPage() {
                     </td>
 
                     <td>{run.case_count}</td>
+                    <td>
+                      {run.case_status_counts
+                        ? (run.case_status_counts.passed ?? 0) + " passed · " +
+                          (run.case_status_counts.failed ?? 0) + " failed"
+                        : "N/A"}
+                    </td>
                     <td>{formatPercent(run.recall_at_k)}</td>
                     <td>
                       {run.mrr == null ? "N/A" : run.mrr.toFixed(2)}
@@ -358,6 +366,8 @@ function EvaluationsPage() {
           </div>
         )}
       </section>
+
+      <EvaluationRunComparison runs={runs} />
 
       {selectedRunId && (
         <section className="evaluation-section">
@@ -374,6 +384,15 @@ function EvaluationsPage() {
                 {selectedSummary?.top_k} ·{" "}
                 {selectedSummary?.case_count} cases
               </p>
+              {selectedSummary?.case_status_counts && (
+                <div className="evaluation-run-outcome">
+                  <span className="evaluation-run-completed">Run completed</span>
+                  <strong>
+                    {selectedSummary.case_status_counts.passed ?? 0} passed ·{" "}
+                    {selectedSummary.case_status_counts.failed ?? 0} failed
+                  </strong>
+                </div>
+              )}
             </div>
 
             {selectedSummary?.retrieval_only && (
@@ -578,8 +597,8 @@ function EvaluationsPage() {
                       <div className="evaluation-case-top">
                         <div>
                           <strong>{item.case_id}</strong>
-                          <span className={`evaluation-status status-${item.generation_status}`}>
-                            {formatStatus(item.generation_status)}
+                          <span className={`evaluation-status status-${item.case_status ?? item.generation_status}`}>
+                            {formatStatus(item.case_status ?? item.generation_status)}
                           </span>
                         </div>
 
@@ -609,6 +628,17 @@ function EvaluationsPage() {
                           Duration: {formatDuration(item.total_ms)}
                         </span>
                       </div>
+
+                      {(item.diagnostics ?? []).length > 0 && (
+                        <div className="evaluation-case-diagnostics">
+                          {(item.diagnostics ?? []).map((diagnostic) => (
+                            <div className="evaluation-case-diagnostic" key={diagnostic.code}>
+                              <strong>{diagnostic.code}</strong>
+                              <span>{diagnostic.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {(item.provider_attempts ?? []).length > 0 && (
                         <div className="evaluation-provider-attempts">
