@@ -133,6 +133,75 @@ endpoint but before recording completion can cause some cases to be called
 again. A worker must use the same encryption key as the API to decrypt queued
 bearer tokens. Keep the `evals/runs` directory on persistent storage.
 
+## Verify worker crash recovery
+
+The following is an intentional local failure-injection test. It force-stops a
+worker while a demo RAG request is in flight. Use only the deterministic demo
+service, never a production RAG endpoint.
+
+1. Stop the normal worker with `Ctrl+C`. Keep PostgreSQL, the API, and the
+   frontend running.
+2. Stop the demo RAG server. Restart it with a 20-second delay for each query:
+
+   ```powershell
+   $env:POLICYLENS_DEMO_QUERY_DELAY_SECONDS = "20"
+   uv run uvicorn examples.http_rag_demo.app:app --host 127.0.0.1 --port 8010
+   ```
+
+3. In the API/worker environment, use a 15-second lease for this test only.
+   Submit a new evaluation from the UI while no worker is running, so the job
+   remains queued. Use a 30-second request timeout because the demo delays
+   each request by 20 seconds.
+
+4. Start a test worker in a new PowerShell terminal. The command prints the
+   actual Python worker PID so you can stop that exact process:
+
+   ```powershell
+   $env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+   $env:POLICYLENS_EXTERNAL_EVALUATION_LEASE_SECONDS = "15"
+   uv run python -c "import os; print('WORKER_PID=' + str(os.getpid()), flush=True); from app.services.external_evaluation_worker import main; main()"
+   ```
+
+5. Wait until the worker logs `Claimed job ... attempt 1` and the demo
+   terminal prints `Crash-recovery test delay`. Immediately force-stop the
+   worker using the PID printed above:
+
+   ```powershell
+   Stop-Process -Id <WORKER_PID> -Force
+   ```
+
+   This is deliberately a hard process termination; `Ctrl+C` is not suitable
+   because the worker handles SIGINT as a graceful stop request.
+
+6. The job should remain `running` until its lease expires. Check the row's
+   `lease_expires_at` in PostgreSQL. Do not edit the row manually. Once the
+   lease is expired, start a replacement worker with the same 15-second
+   setting:
+
+   ```powershell
+   $env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+   $env:POLICYLENS_EXTERNAL_EVALUATION_LEASE_SECONDS = "15"
+   uv run python -m app.services.external_evaluation_worker
+   ```
+
+7. The replacement should log that it claimed the same job on **attempt 2**.
+   It then reruns the benchmark from the beginning. After it succeeds, verify
+   the job has `status=succeeded`, `attempt_count=2`, and the new run ID.
+
+8. Stop the demo server, remove the delay setting, and restart the demo without
+   the delay:
+
+   ```powershell
+   Remove-Item Env:POLICYLENS_DEMO_QUERY_DELAY_SECONDS -ErrorAction SilentlyContinue
+   uv run uvicorn examples.http_rag_demo.app:app --host 127.0.0.1 --port 8010
+   ```
+
+The duplicate request during recovery is expected: this queue provides
+**at-least-once** execution. The first worker may have reached the RAG endpoint
+before it was terminated. The database's worker ID/lease check prevents the
+old attempt from overwriting the replacement worker's result, but it cannot
+undo an external HTTP request that already happened.
+
 This is a local-development queue, not a hosted multi-tenant service.
 Authenticated workspaces, secret-manager integration, network-isolated
 execution, egress controls, and ownership checks are still required before
