@@ -55,6 +55,7 @@ def development_settings(
         environment=environment,
         external_evaluations_enabled=enabled,
         allow_private_rag_endpoints=allow_private,
+        external_evaluation_encryption_key=None,
     )
 
 
