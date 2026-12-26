@@ -265,6 +265,20 @@ function ExternalRagEvaluation({ onRunCompleted }: Props) {
         </div>
       )}
 
+      {status?.enabled && status.separate_worker_required && (
+        <div className="external-notice external-notice-warning external-worker-notice">
+          <CircleHelp size={17} />
+          <div>
+            <strong>Separate evaluation worker required</strong>
+            <span>
+              The API stores evaluation jobs in PostgreSQL. Keep the API running
+              and start this worker in a second PowerShell terminal from the repository root.
+            </span>
+            <pre>{'$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) \'apps/api\')"\nuv run python -m app.services.external_evaluation_worker'}</pre>
+          </div>
+        </div>
+      )}
+
       {status?.enabled && (
         <>
           <form className="external-form" onSubmit={handleTestConnection}>
