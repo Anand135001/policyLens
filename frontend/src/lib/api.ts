@@ -256,6 +256,10 @@ export interface EvaluationDiagnostic {
 
 export interface EvaluationCase {
   case_id: string;
+  question?: string;
+  as_of_date?: string | null;
+  answerable?: boolean;
+  expected_answer?: string | null;
   case_status?: string;
   diagnostics?: EvaluationDiagnostic[];
   stale_evidence_found?: boolean;
