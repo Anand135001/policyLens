@@ -93,6 +93,39 @@ def test_http_adapter_reports_http_status_and_response_body():
             adapter.query(RAGRequest(question="A question"))
 
 
+def test_http_adapter_does_not_follow_redirects():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            307,
+            headers={"Location": "http://127.0.0.1:2375/containers/json"},
+            text="redirect not allowed",
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with HttpRAGAdapter("https://rag.test/query", client=client) as adapter:
+        with pytest.raises(RAGConnectionError, match="HTTP 307"):
+            adapter.query(RAGRequest(question="A question"))
+
+    assert len(requests) == 1
+
+
+def test_http_adapter_rejects_oversized_response(monkeypatch):
+    from evals.adapters import http as http_adapter
+
+    monkeypatch.setattr(http_adapter, "MAX_RESPONSE_BYTES", 16)
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"x" * 17)
+        )
+    )
+    with HttpRAGAdapter("http://rag.test/query", client=client) as adapter:
+        with pytest.raises(RAGConnectionError, match="10 MB size limit"):
+            adapter.query(RAGRequest(question="A question"))
+
+
 def test_http_adapter_rejects_invalid_json():
     client = httpx.Client(
         transport=httpx.MockTransport(
