@@ -151,8 +151,20 @@ Pop-Location
 
 ### Start the API
 
+From the repository root, make both the API package and the repository-level
+`evals` package importable before starting Uvicorn.
+
+PowerShell:
+
 ```powershell
-uv run uvicorn app.main:app --app-dir apps/api --reload
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run uvicorn app.main:app --reload
+```
+
+Bash:
+
+```bash
+PYTHONPATH=".:apps/api" uv run uvicorn app.main:app --reload
 ```
 
 Open the interactive API documentation:
@@ -355,8 +367,20 @@ The evaluation tests cover adapter contracts, the database-free external demo, b
 
 The FastAPI application is located at `apps/api/app/main.py`. Once PostgreSQL is configured and the database schema is initialized, start the development server from the repository root:
 
+From the repository root, make both the API package and the repository-level
+`evals` package importable before starting Uvicorn.
+
+PowerShell:
+
 ```powershell
-uv run uvicorn app.main:app --app-dir apps/api --reload
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run uvicorn app.main:app --reload
+```
+
+Bash:
+
+```bash
+PYTHONPATH=".:apps/api" uv run uvicorn app.main:app --reload
 ```
 
 Useful endpoints:
