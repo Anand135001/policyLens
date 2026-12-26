@@ -19,12 +19,16 @@ type MetricKey =
   | "mrr"
   | "expected_answer_accuracy"
   | "end_to_end_answer_success_rate"
+  | "generation_success_rate"
+  | "provider_success_rate"
   | "gold_evidence_citation_coverage"
   | "stale_evidence_case_rate"
   | "future_revision_leakage_rate"
   | "temporal_violation_case_rate"
   | "abstention_accuracy"
   | "expected_fact_micro_coverage"
+  | "average_provider_attempt_ms"
+  | "p95_provider_attempt_ms"
   | "average_retrieval_ms"
   | "average_generation_ms"
   | "average_total_ms";
@@ -51,12 +55,16 @@ const METRICS: MetricDefinition[] = [
   { key: "mrr", label: "Mean reciprocal rank", direction: "higher", format: "number" },
   { key: "expected_answer_accuracy", label: "Expected answer accuracy", direction: "higher", format: "percent" },
   { key: "end_to_end_answer_success_rate", label: "End-to-end answer success", direction: "higher", format: "percent" },
+  { key: "generation_success_rate", label: "Generation success rate", direction: "higher", format: "percent" },
+  { key: "provider_success_rate", label: "Provider success rate", direction: "higher", format: "percent" },
   { key: "gold_evidence_citation_coverage", label: "Gold-evidence citation coverage", direction: "higher", format: "percent" },
   { key: "stale_evidence_case_rate", label: "Stale-evidence case rate", direction: "lower", format: "percent" },
   { key: "future_revision_leakage_rate", label: "Future-revision leakage", direction: "lower", format: "percent" },
   { key: "temporal_violation_case_rate", label: "Temporal-violation rate", direction: "lower", format: "percent" },
   { key: "abstention_accuracy", label: "Abstention accuracy", direction: "higher", format: "percent" },
   { key: "expected_fact_micro_coverage", label: "Expected-fact coverage", direction: "higher", format: "percent" },
+  { key: "average_provider_attempt_ms", label: "Average provider latency", direction: "lower", format: "duration" },
+  { key: "p95_provider_attempt_ms", label: "Provider P95 latency", direction: "lower", format: "duration" },
   { key: "average_retrieval_ms", label: "Average retrieval time", direction: "lower", format: "duration" },
   { key: "average_generation_ms", label: "Average generation time", direction: "lower", format: "duration" },
   { key: "average_total_ms", label: "Average total time", direction: "lower", format: "duration" },
