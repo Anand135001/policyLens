@@ -15,6 +15,18 @@ def test_settings_read_environment_variables(monkeypatch):
     assert settings.environment == "testing"
 
 
+def test_settings_default_to_production_and_disable_external_runner(monkeypatch):
+    monkeypatch.delenv("POLICYLENS_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("POLICYLENS_EXTERNAL_EVALUATIONS_ENABLED", raising=False)
+    monkeypatch.delenv("POLICYLENS_ALLOW_PRIVATE_RAG_ENDPOINTS", raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.environment == "production"
+    assert settings.external_evaluations_enabled is False
+    assert settings.allow_private_rag_endpoints is False
+
+
 def test_settings_reject_invalid_environment(monkeypatch):
     monkeypatch.setenv("POLICYLENS_ENVIRONMENT", "invalid")
 
