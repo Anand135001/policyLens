@@ -166,3 +166,83 @@ def test_claim_uses_lease_and_reclaimed_job_fences_previous_worker(
         assert completed.status == "succeeded"
         assert completed.run_id == "fresh-run"
         assert completed.attempt_count == 2
+
+
+
+def test_separate_worker_executes_persisted_job_and_saves_score(
+    monkeypatch,
+    tmp_path,
+    job_session_factory,
+):
+    from datetime import date
+    import json
+
+    from evals.schemas.rag import Citation, RAGResponse, RetrievedContext
+    from app.services import external_evaluation_worker as worker
+
+    class FakeAdapter:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def query(self, request):
+            assert request.question == "How many days?"
+            return RAGResponse(
+                answer="Employees receive 20 days of annual leave. [S1]",
+                retrieved_contexts=[
+                    RetrievedContext(
+                        context_id="chunk-1",
+                        text="Employees receive 20 days of annual leave.",
+                        document_key="handbook",
+                        version_key="v1",
+                        revision_date=date(2025, 1, 1),
+                        page_numbers=[1],
+                        section="Leave",
+                        rank=1,
+                        score=0.95,
+                    )
+                ],
+                citations=[Citation(citation_id="S1", context_id="chunk-1")],
+                metadata={
+                    "generation_status": "generated",
+                    "timing_ms": {"retrieval": 2.0, "generation": 3.0},
+                },
+            )
+
+    monkeypatch.setattr(worker, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(worker, "HttpRAGAdapter", FakeAdapter)
+
+    with job_session_factory() as session:
+        queued = sample_job(session)
+        job_id = queued.job_id
+
+    did_work = worker.run_worker_once(
+        worker_id="test-worker",
+        session_factory=job_session_factory,
+    )
+
+    assert did_work is True
+
+    with job_session_factory() as session:
+        completed = get_job(session, job_id)
+        assert completed is not None
+        assert completed.status == "succeeded"
+        assert completed.run_id
+        assert completed.raw_file
+        assert completed.score_file
+        assert completed.attempt_count == 1
+
+    score_path = tmp_path / "runs" / completed.score_file
+    raw_path = tmp_path / "runs" / completed.raw_file
+    assert score_path.is_file()
+    assert raw_path.is_file()
+
+    score = json.loads(score_path.read_text(encoding="utf-8"))
+    assert score["case_count"] == 1
+    assert score["cases"][0]["case_id"] == "case-1"
+    assert score["cases"][0]["case_status"] == "passed"
