@@ -102,6 +102,50 @@ def test_get_evaluation_returns_full_details(monkeypatch, tmp_path):
     assert "cases" in response.json()
 
 
+def test_get_evaluation_enriches_generated_abstention_from_raw_run(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(evaluations, "RUNS_DIR", tmp_path)
+
+    write_score_file(
+        tmp_path,
+        "run_20261221",
+        cases=[
+            {
+                "case_id": "unanswerable_case",
+                "case_status": "passed",
+                "generation_status": "abstained_no_retrieved_chunks",
+                "answer_comparison": None,
+            }
+        ],
+    )
+
+    raw_run_path = tmp_path / "run_20261221.jsonl"
+    raw_run_path.write_text(
+        json.dumps(
+            {
+                "case": {"case_id": "unanswerable_case"},
+                "generation": {
+                    "status": "abstained_no_retrieved_chunks",
+                    "answer": "I couldn't find sufficient evidence to answer this question.",
+                },
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    response = client.get("/api/v1/evaluations/run_20261221")
+
+    assert response.status_code == 200
+    scored_case = response.json()["cases"][0]
+    assert scored_case["answer_comparison"] is None
+    assert scored_case["generation"] == {
+        "status": "abstained_no_retrieved_chunks",
+        "answer": "I couldn't find sufficient evidence to answer this question.",
+    }
+
+
 def test_get_evaluation_returns_404_for_unknown_run(
     monkeypatch,
     tmp_path,
