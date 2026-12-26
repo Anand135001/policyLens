@@ -17,6 +17,8 @@ running PolicyLens locally:
 POLICYLENS_ENVIRONMENT=development
 POLICYLENS_EXTERNAL_EVALUATIONS_ENABLED=true
 POLICYLENS_ALLOW_PRIVATE_RAG_ENDPOINTS=true
+# Required only when a connection uses a bearer token:
+POLICYLENS_EXTERNAL_EVALUATION_ENCRYPTION_KEY=<generated-fernet-key>
 ```
 
 Restart the FastAPI process after changing environment variables. Do not set
@@ -38,8 +40,22 @@ these settings.
 
 Open **Evaluations** and enter the HTTP endpoint that accepts the PolicyLens
 request contract. The optional bearer token is sent as an
-`Authorization: Bearer ...` header. It is not stored in the evaluation job
-record; it is held in memory while the job is executing.
+`Authorization: Bearer ...` header. When a run is queued, the token is
+encrypted with Fernet before it is stored in PostgreSQL. The worker decrypts
+it only when executing that job. Jobs without a bearer token do not need an
+encryption key.
+
+Generate a local key with:
+
+```powershell
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put the generated value in your private `.env`. Keep the same key available
+to the API and every worker process. Do not commit it. Losing or changing the
+key makes already queued token-bearing jobs impossible to decrypt; key
+rotation requires re-encrypting pending credentials with a deliberate
+migration procedure.
 
 Select **Test connection**. PolicyLens sends one retrieval-only request using
 the test question and checks that the response is a valid JSON
@@ -70,20 +86,55 @@ between 1 and 50.
 
 ## Run and inspect
 
+Apply the database migration before using the queue:
+
+```powershell
+Push-Location apps/api
+uv run alembic upgrade head
+Pop-Location
+```
+
+Run the API in one terminal. From the repository root in PowerShell:
+
+```powershell
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run uvicorn app.main:app --reload
+```
+
+Run the separate evaluation worker in a second terminal, using the same
+repository, database settings, and encryption key:
+
+```powershell
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run python -m app.services.external_evaluation_worker
+```
+
+The API validates and inserts a durable queue record. The worker claims queued
+jobs using PostgreSQL row locks, processes one job at a time, and renews a
+time-limited lease while it runs. You can start additional worker processes
+to execute multiple jobs concurrently; each process claims jobs independently.
+
 Choose **Full evaluation** to score retrieval and generated answers, or
 **Retrieval only** when the endpoint is being tested for evidence retrieval.
-Start the run and keep the Evaluations page open. The page polls the job status
-and refreshes benchmark history when scoring finishes.
+Start the run and keep the Evaluations page open. The page polls the persisted
+job status and refreshes benchmark history when scoring finishes.
 
-The raw JSONL and score report are written to `evals/runs`, so completed runs
-appear alongside existing PolicyLens benchmark reports and can be inspected
-using the current per-case diagnostics view.
+The benchmark cases and evidence annotations are stored with the queue record
+in PostgreSQL. The raw JSONL and score report are written to `evals/runs`, so
+completed runs appear alongside existing PolicyLens benchmark reports and can
+be inspected using the current per-case diagnostics view.
 
-Jobs are currently stored in API process memory. Restarting the API loses the
-job-status record, although an artifact already written to `evals/runs` remains
-on disk. Durable jobs, authenticated multi-user workspaces, and isolated
-outbound execution are required before this workflow can be deployed as a
-hosted service.
+Queued jobs survive API or worker restarts. If a worker dies while running a
+job, another worker can reclaim it after its lease expires. Execution is
+**at-least-once**, not exactly-once: a crash after calling the customer's RAG
+endpoint but before recording completion can cause some cases to be called
+again. A worker must use the same encryption key as the API to decrypt queued
+bearer tokens. Keep the `evals/runs` directory on persistent storage.
+
+This is a local-development queue, not a hosted multi-tenant service.
+Authenticated workspaces, secret-manager integration, network-isolated
+execution, egress controls, and ownership checks are still required before
+hosted use.
 
 
 ## Deployment readiness: currently blocked
