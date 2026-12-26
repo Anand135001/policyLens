@@ -518,12 +518,19 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
                         const before = baseline[metric.key] as number | null;
                         const after = comparison[metric.key] as number | null;
                         const delta = before == null || after == null ? null : after - before;
-                        const neutral = delta == null || Math.abs(delta) < 0.000001;
-                        const improved = !neutral && (
+                        const unavailable = delta == null;
+                        const neutral = !unavailable && Math.abs(delta) < 0.000001;
+                        const improved = !unavailable && !neutral && (
                           (metric.direction === "higher" && delta > 0) ||
                           (metric.direction === "lower" && delta < 0)
                         );
-                        const trend = neutral ? "unchanged" : improved ? "improved" : "regressed";
+                        const trend = unavailable
+                          ? "unavailable"
+                          : neutral
+                            ? "unchanged"
+                            : improved
+                              ? "improved"
+                              : "regressed";
                         return (
                           <tr key={metric.key}>
                             <td>{metric.label}</td>
@@ -533,7 +540,7 @@ function EvaluationRunComparison({ runs }: EvaluationRunComparisonProps) {
                             <td>
                               <span className={"run-compare-trend trend-" + trend}>
                                 {trend === "improved" ? <ArrowUp size={12} /> : trend === "regressed" ? <ArrowDown size={12} /> : <Minus size={12} />}
-                                {trend === "unchanged" ? "No change" : trend}
+                                {trend === "unchanged" ? "No change" : trend === "unavailable" ? "N/A" : trend}
                               </span>
                             </td>
                           </tr>
