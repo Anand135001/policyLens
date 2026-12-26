@@ -12,16 +12,16 @@ than once.
 
 from __future__ import annotations
 
+import json
 import logging
 import signal
 import socket
 import subprocess
 import sys
 import threading
-import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from app.core.config import PROJECT_ROOT, get_settings
@@ -65,10 +65,7 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
     )
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     output_path = RUNS_DIR / f"{job['project_name']}_{run_id}.jsonl"
-    parsed_endpoint = job["endpoint"].split("?", 1)[0].split("#", 1)[0]
-    from urllib.parse import urlsplit
-
-    parsed = urlsplit(parsed_endpoint)
+    parsed = urlsplit(job["endpoint"])
     safe_endpoint = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
     retrieval_only = job["mode"] == "retrieval-only"
 
@@ -118,9 +115,20 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
         )
 
     score_path = output_path.with_name(f"{output_path.stem}_scores.json")
+    if not score_path.is_file():
+        raise RuntimeError("The benchmark scorer did not create a score report.")
+    try:
+        with score_path.open("r", encoding="utf-8") as score_file:
+            score_data = json.load(score_file)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("The benchmark scorer created an unreadable score report.") from exc
+
+    if score_data.get("run_id") != run_id:
+        raise RuntimeError("The score report run ID did not match the queued job attempt.")
+
     return {
-        "run_id": run_id,
-        "case_count": len(job["cases"]),
+        "run_id": score_data["run_id"],
+        "case_count": score_data.get("case_count", len(job["cases"])),
         "raw_file": output_path.name,
         "score_file": score_path.name,
     }
