@@ -1,13 +1,48 @@
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
+import app.models  # noqa: F401
 from app.api.routes import external_evaluations as external
+from app.db.base import Base
+from app.db.session import get_db
 from app.main import app
+from app.models.external_evaluation_job import ExternalEvaluationJob
 from evals.schemas.rag import RAGResponse, RetrievedContext
 
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def external_job_database(tmp_path):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'external-jobs.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    testing_session_factory = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        autocommit=False,
+    )
+
+    def override_get_db():
+        session = testing_session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        yield testing_session_factory
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
 
 
 def development_settings(
@@ -134,85 +169,38 @@ def test_external_runner_can_be_disabled(monkeypatch):
     assert "local development environment" in response.json()["detail"]
 
 
-def test_start_external_evaluation_validates_uploaded_benchmark_and_tracks_job(
+def test_start_external_evaluation_persists_job_for_separate_worker(
     monkeypatch,
     tmp_path,
+    external_job_database,
 ):
-    from datetime import date
     import json
-
-    from evals.schemas.rag import Citation, RAGResponse, RetrievedContext
 
     monkeypatch.setattr(
         external,
         "_settings",
         lambda: development_settings(),
     )
-    monkeypatch.setattr(external, "_JOBS", {})
-    monkeypatch.setattr(external, "RUNS_DIR", tmp_path / "runs")
-
-    class ImmediateExecutor:
-        def submit(self, function, **kwargs):
-            function(**kwargs)
-
-    class FakeAdapter:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return None
-
-        def query(self, request):
-            assert request.question == "How much leave?"
-            return RAGResponse(
-                answer="Employees receive 20 days of paid annual leave. [S1]",
-                retrieved_contexts=[
-                    RetrievedContext(
-                        context_id="chunk-1",
-                        text="Employees receive 20 days of paid annual leave.",
-                        document_key="handbook",
-                        version_key="v1",
-                        revision_date=date(2025, 1, 1),
-                        page_numbers=[1],
-                        section="Leave",
-                        rank=1,
-                        score=0.95,
-                    )
-                ],
-                citations=[
-                    Citation(citation_id="S1", context_id="chunk-1")
-                ],
-                metadata={
-                    "generation_status": "generated",
-                    "timing_ms": {"retrieval": 2.0, "generation": 3.0},
-                },
-            )
-
-    monkeypatch.setattr(external, "_EXECUTOR", ImmediateExecutor())
-    monkeypatch.setattr(external, "HttpRAGAdapter", FakeAdapter)
 
     files = {
         "documents_file": (
             "documents.jsonl",
-            '{"document_key":"handbook"}\n',
+            '{"document_key":"handbook"}\\n',
             "application/json",
         ),
         "versions_file": (
             "versions.jsonl",
-            '{"version_key":"v1","document_key":"handbook","revision_date":"2025-01-01"}\n',
+            '{"version_key":"v1","document_key":"handbook","revision_date":"2025-01-01"}\\n',
             "application/json",
         ),
         "evidence_file": (
             "evidence.jsonl",
-            '{"evidence_id":"ev1","version_key":"v1","quote":"20 days","section":"Leave","page_number":1}\n',
+            '{"evidence_id":"ev1","version_key":"v1","quote":"20 days","section":"Leave","page_number":1}\\n',
             "application/json",
         ),
         "cases_file": (
             "cases.jsonl",
-            '{"case_id":"c1","question":"How much leave?","as_of_date":"2025-02-01","answerable":true,"expected_answer":"20 days","expected_version_keys":["v1"],"gold_evidence_ids":["ev1"],"stale_evidence_ids":[]}\n',
+            '{"case_id":"c1","question":"How much leave?","as_of_date":"2025-02-01","answerable":true,"expected_answer":"20 days","expected_version_keys":["v1"],"gold_evidence_ids":["ev1"],"stale_evidence_ids":[]}\\n',
             "application/json",
         ),
     }
@@ -220,7 +208,7 @@ def test_start_external_evaluation_validates_uploaded_benchmark_and_tracks_job(
     response = client.post(
         "/api/v1/evaluations/external/runs",
         data={
-            "endpoint": "http://127.0.0.1:8000/query",
+            "endpoint": "http://127.0.0.1:8010/query",
             "project_name": "Demo RAG",
             "timeout_seconds": "30",
             "top_k": "5",
@@ -237,19 +225,27 @@ def test_start_external_evaluation_validates_uploaded_benchmark_and_tracks_job(
     job_response = client.get(
         f"/api/v1/evaluations/external/jobs/{started['job_id']}"
     )
-
     assert job_response.status_code == 200
-    job = job_response.json()
-    assert job["status"] == "succeeded"
-    assert job["run_id"]
-    assert job["case_count"] == 1
+    assert job_response.json()["status"] == "queued"
 
-    score_path = tmp_path / "runs" / job["score_file"]
-    assert score_path.is_file()
-    score = json.loads(score_path.read_text(encoding="utf-8"))
-    assert score["case_count"] == 1
-    assert score["cases"][0]["case_id"] == "c1"
-    assert score["cases"][0]["case_status"] == "passed"
+    with external_job_database() as session:
+        stored = session.get(ExternalEvaluationJob, started["job_id"])
+        assert stored is not None
+        assert stored.project_name == "demo-rag"
+        assert stored.endpoint == "http://127.0.0.1:8010/query"
+        assert stored.status == "queued"
+        assert stored.case_count == 1
+        assert stored.cases_payload[0]["case_id"] == "c1"
+        assert stored.evidence_payload[0]["evidence_id"] == "ev1"
+        assert stored.bearer_token_ciphertext is None
+
+    # Public job status deliberately excludes the endpoint, bearer-token
+    # ciphertext, and uploaded benchmark payloads.
+    public_job = job_response.json()
+    assert "endpoint" not in public_job
+    assert "bearer_token_ciphertext" not in public_job
+    assert "cases_payload" not in public_job
+    assert "evidence_payload" not in public_job
 
 
 def test_start_external_evaluation_rejects_invalid_jsonl(monkeypatch):
