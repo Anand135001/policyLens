@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     # isolated execution is available for hosted deployments.
     external_evaluations_enabled: bool = False
     allow_private_rag_endpoints: bool = False
+    external_evaluation_encryption_key: SecretStr | None = None
 
     openrouter_model: str = Field(
         default="openrouter/free",
