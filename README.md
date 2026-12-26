@@ -151,8 +151,20 @@ Pop-Location
 
 ### Start the API
 
+From the repository root, make both the API package and the repository-level
+`evals` package importable before starting Uvicorn.
+
+PowerShell:
+
 ```powershell
-uv run uvicorn app.main:app --app-dir apps/api --reload
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run uvicorn app.main:app --reload
+```
+
+Bash:
+
+```bash
+PYTHONPATH=".:apps/api" uv run uvicorn app.main:app --reload
 ```
 
 Open the interactive API documentation:
@@ -253,6 +265,8 @@ uv run python -m evals eval report --config ./my-rag-evaluation/policylens.toml
 The external API accepts the standard RAGRequest and returns answer text, retrieved contexts, citations, and metadata using the RAGResponse contract. The CLI invokes the existing generic evaluation runner and scorer; it does not create a second evaluation engine.
 
 A complete deterministic HTTP integration demo (including a switch that deliberately returns stale evidence) is available in [examples/http_rag_demo](examples/http_rag_demo/README.md). See the [external RAG CLI guide](docs/external-rag-cli.md) for the response contract, authentication, benchmark format, and integration instructions.
+
+The Evaluations page also includes a local-development UI workflow for connecting an external HTTP RAG endpoint, uploading benchmark annotations, and starting a persisted evaluation job. It uses PostgreSQL for the durable queue and a separate worker process to execute jobs. See [the external RAG UI guide](docs/external-rag-ui.md) for the migration, API, worker, and optional bearer-token encryption setup.
 
 ## Run the PolicyLens benchmark
 
@@ -355,8 +369,20 @@ The evaluation tests cover adapter contracts, the database-free external demo, b
 
 The FastAPI application is located at `apps/api/app/main.py`. Once PostgreSQL is configured and the database schema is initialized, start the development server from the repository root:
 
+From the repository root, make both the API package and the repository-level
+`evals` package importable before starting Uvicorn.
+
+PowerShell:
+
 ```powershell
-uv run uvicorn app.main:app --app-dir apps/api --reload
+$env:PYTHONPATH = "$(Get-Location);$(Join-Path (Get-Location) 'apps/api')"
+uv run uvicorn app.main:app --reload
+```
+
+Bash:
+
+```bash
+PYTHONPATH=".:apps/api" uv run uvicorn app.main:app --reload
 ```
 
 Useful endpoints:
