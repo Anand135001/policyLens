@@ -95,16 +95,14 @@ class HttpRAGAdapter:
                         declared_length = None
                     if declared_length is not None and declared_length > MAX_RESPONSE_BYTES:
                         raise RAGConnectionError(
-                            f"RAG endpoint response exceeded the "
-                            f"{MAX_RESPONSE_BYTES // (1024 * 1024)} MB size limit."
+                            "RAG endpoint response exceeded the configured size limit."
                         )
 
                 response_body = bytearray()
                 for chunk in response.iter_bytes():
                     if len(response_body) + len(chunk) > MAX_RESPONSE_BYTES:
                         raise RAGConnectionError(
-                            f"RAG endpoint response exceeded the "
-                            f"{MAX_RESPONSE_BYTES // (1024 * 1024)} MB size limit."
+                            "RAG endpoint response exceeded the configured size limit."
                         )
                     response_body.extend(chunk)
 
