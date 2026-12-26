@@ -122,7 +122,7 @@ def test_http_adapter_rejects_oversized_response(monkeypatch):
         )
     )
     with HttpRAGAdapter("http://rag.test/query", client=client) as adapter:
-        with pytest.raises(RAGConnectionError, match="10 MB size limit"):
+        with pytest.raises(RAGConnectionError, match="configured size limit"):
             adapter.query(RAGRequest(question="A question"))
 
 
