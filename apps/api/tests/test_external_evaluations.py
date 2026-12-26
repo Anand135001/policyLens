@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -180,25 +181,31 @@ def test_start_external_evaluation_persists_job_for_separate_worker(
         lambda: development_settings(),
     )
 
+    benchmark_dir = (
+        Path(__file__).resolve().parents[3]
+        / "examples"
+        / "http_rag_demo"
+        / "benchmark"
+    )
     files = {
         "documents_file": (
             "documents.jsonl",
-            '{"document_key":"handbook"}\n',
+            (benchmark_dir / "documents.jsonl").read_bytes(),
             "application/json",
         ),
         "versions_file": (
             "versions.jsonl",
-            '{"version_key":"v1","document_key":"handbook","revision_date":"2025-01-01"}\n',
+            (benchmark_dir / "versions.jsonl").read_bytes(),
             "application/json",
         ),
         "evidence_file": (
             "evidence.jsonl",
-            '{"evidence_id":"ev1","version_key":"v1","quote":"20 days","section":"Leave","page_number":1}\n',
+            (benchmark_dir / "evidence.jsonl").read_bytes(),
             "application/json",
         ),
         "cases_file": (
             "cases.jsonl",
-            '{"case_id":"c1","question":"How much leave?","as_of_date":"2025-02-01","answerable":true,"expected_answer":"20 days","expected_version_keys":["v1"],"gold_evidence_ids":["ev1"],"stale_evidence_ids":[]}\n',
+            (benchmark_dir / "cases.jsonl").read_bytes(),
             "application/json",
         ),
     }
@@ -218,7 +225,7 @@ def test_start_external_evaluation_persists_job_for_separate_worker(
     assert response.status_code == 202, response.text
     started = response.json()
     assert started["status"] == "queued"
-    assert started["case_count"] == 1
+    assert started["case_count"] == 3
 
     job_response = client.get(
         f"/api/v1/evaluations/external/jobs/{started['job_id']}"
@@ -232,9 +239,9 @@ def test_start_external_evaluation_persists_job_for_separate_worker(
         assert stored.project_name == "demo-rag"
         assert stored.endpoint == "http://127.0.0.1:8010/query"
         assert stored.status == "queued"
-        assert stored.case_count == 1
-        assert stored.cases_payload[0]["case_id"] == "c1"
-        assert stored.evidence_payload[0]["evidence_id"] == "ev1"
+        assert stored.case_count == 3
+        assert stored.cases_payload[0]["case_id"] == "demo_annual_leave_2024"
+        assert stored.evidence_payload[0]["evidence_id"] == "demo_leave_2024"
         assert stored.bearer_token_ciphertext is None
 
     # Public job status deliberately excludes the endpoint, bearer-token
