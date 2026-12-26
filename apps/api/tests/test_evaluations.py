@@ -16,6 +16,8 @@ def write_score_file(directory, run_id, **overrides):
         "top_k": 5,
         "case_count": 3,
         "retrieval_only": False,
+        "case_status_counts": {"passed": 2, "failed": 1, "not_evaluated": 0},
+        "diagnostic_counts": {"STALE_EVIDENCE": 1},
         "recall_at_k": 0.8,
         "precision_at_k": 0.4,
         "mrr": 0.75,
@@ -57,6 +59,12 @@ def test_list_evaluations_returns_summaries(monkeypatch, tmp_path):
     assert "cases" not in body["runs"][0]
 
     assert body["runs"][0]["recall_at_k"] == 0.8
+    assert body["runs"][0]["case_status_counts"] == {
+        "passed": 2,
+        "failed": 1,
+        "not_evaluated": 0,
+    }
+    assert body["runs"][0]["diagnostic_counts"] == {"STALE_EVIDENCE": 1}
 
 
 def test_list_evaluations_returns_empty_list(monkeypatch, tmp_path):
