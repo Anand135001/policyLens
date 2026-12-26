@@ -47,6 +47,25 @@ Remove-Item Env:POLICYLENS_DEMO_STALE_MODE
 
 Then restart the server normally.
 
+## Demonstrate worker crash recovery
+
+The demo server can add a delay to each query so a worker can be stopped while
+a request is in flight. This setting is disabled by default and is bounded to
+30 seconds.
+
+In the demo server terminal:
+
+~~~powershell
+$env:POLICYLENS_DEMO_QUERY_DELAY_SECONDS = "20"
+uv run uvicorn examples.http_rag_demo.app:app --host 127.0.0.1 --port 8010
+~~~
+
+Use the worker crash/recovery procedure in
+[the external RAG UI guide](../../docs/external-rag-ui.md#verify-worker-crash-recovery)
+to stop a worker during a delayed request and let a replacement reclaim the
+expired lease. Reset the setting by stopping the demo server and removing the
+environment variable before restarting it normally.
+
 ## What this demonstrates
 
 - PolicyLens connects to an application through HTTP rather than taking over its vector store or model.
