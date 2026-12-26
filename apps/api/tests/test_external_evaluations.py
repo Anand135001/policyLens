@@ -172,11 +172,8 @@ def test_external_runner_can_be_disabled(monkeypatch):
 
 def test_start_external_evaluation_persists_job_for_separate_worker(
     monkeypatch,
-    tmp_path,
     external_job_database,
 ):
-    import json
-
     monkeypatch.setattr(
         external,
         "_settings",
@@ -186,22 +183,22 @@ def test_start_external_evaluation_persists_job_for_separate_worker(
     files = {
         "documents_file": (
             "documents.jsonl",
-            '{"document_key":"handbook"}\\n',
+            '{"document_key":"handbook"}\n',
             "application/json",
         ),
         "versions_file": (
             "versions.jsonl",
-            '{"version_key":"v1","document_key":"handbook","revision_date":"2025-01-01"}\\n',
+            '{"version_key":"v1","document_key":"handbook","revision_date":"2025-01-01"}\n',
             "application/json",
         ),
         "evidence_file": (
             "evidence.jsonl",
-            '{"evidence_id":"ev1","version_key":"v1","quote":"20 days","section":"Leave","page_number":1}\\n',
+            '{"evidence_id":"ev1","version_key":"v1","quote":"20 days","section":"Leave","page_number":1}\n',
             "application/json",
         ),
         "cases_file": (
             "cases.jsonl",
-            '{"case_id":"c1","question":"How much leave?","as_of_date":"2025-02-01","answerable":true,"expected_answer":"20 days","expected_version_keys":["v1"],"gold_evidence_ids":["ev1"],"stale_evidence_ids":[]}\\n',
+            '{"case_id":"c1","question":"How much leave?","as_of_date":"2025-02-01","answerable":true,"expected_answer":"20 days","expected_version_keys":["v1"],"gold_evidence_ids":["ev1"],"stale_evidence_ids":[]}\n',
             "application/json",
         ),
     }
