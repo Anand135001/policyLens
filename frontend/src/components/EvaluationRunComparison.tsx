@@ -139,6 +139,23 @@ function getVersionLabels(item: EvaluationCase | undefined) {
   return keys.length > 0 ? keys.join(", ") : "No version retrieved";
 }
 
+function formatEvidenceIds(values: string[] | undefined) {
+  return values && values.length > 0 ? values.join(", ") : "None";
+}
+
+function getExpectedVersions(item: EvaluationCase | undefined) {
+  const keys = item?.version_comparison?.expected_version_keys ?? [];
+  return keys.length > 0 ? keys.join(", ") : "None annotated";
+}
+
+function getEvidenceIds(item: EvaluationCase | undefined) {
+  return item?.evidence_comparison?.retrieved_evidence_ids ?? [];
+}
+
+function getExpectedEvidenceIds(item: EvaluationCase | undefined) {
+  return item?.evidence_comparison?.expected_gold_evidence_ids ?? [];
+}
+
 function getAnswer(item: EvaluationCase | undefined) {
   return item?.answer_comparison?.generated_answer ?? "No generated answer";
 }
@@ -167,6 +184,10 @@ function CaseChangeCard({ item }: { item: CaseComparison }) {
 
       <div className="run-compare-case-grid">
         <div>
+          <span className="run-compare-label">Expected version</span>
+          <strong>{getExpectedVersions(item.comparison ?? item.baseline)}</strong>
+        </div>
+        <div>
           <span className="run-compare-label">Baseline retrieved version</span>
           <strong>{getVersionLabels(item.baseline)}</strong>
         </div>
@@ -175,8 +196,24 @@ function CaseChangeCard({ item }: { item: CaseComparison }) {
           <strong>{getVersionLabels(item.comparison)}</strong>
         </div>
         <div>
+          <span className="run-compare-label">Expected gold evidence</span>
+          <strong>{formatEvidenceIds(getExpectedEvidenceIds(item.comparison ?? item.baseline))}</strong>
+        </div>
+        <div>
+          <span className="run-compare-label">Baseline retrieved evidence</span>
+          <strong>{formatEvidenceIds(getEvidenceIds(item.baseline))}</strong>
+        </div>
+        <div>
+          <span className="run-compare-label">Comparison retrieved evidence</span>
+          <strong>{formatEvidenceIds(getEvidenceIds(item.comparison))}</strong>
+        </div>
+        <div>
           <span className="run-compare-label">Expected answer</span>
           <strong>{getExpectedAnswer(item.comparison ?? item.baseline)}</strong>
+        </div>
+        <div>
+          <span className="run-compare-label">Baseline generated answer</span>
+          <strong>{getAnswer(item.baseline)}</strong>
         </div>
         <div>
           <span className="run-compare-label">Comparison generated answer</span>
