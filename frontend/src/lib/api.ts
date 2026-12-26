@@ -361,6 +361,8 @@ export interface ExternalEvaluationStatus {
   enabled: boolean;
   environment: string;
   local_development_only: boolean;
+  durable_queue?: boolean;
+  separate_worker_required?: boolean;
   message: string;
 }
 
@@ -382,6 +384,7 @@ export interface ExternalEvaluationJob {
   updated_at: string;
   started_at: string | null;
   completed_at: string | null;
+  attempt_count?: number;
   score_file?: string;
 }
 
