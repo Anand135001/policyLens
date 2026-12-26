@@ -43,8 +43,16 @@ RUNS_DIR = PROJECT_ROOT / "evals" / "runs"
 SCORER_PATH = PROJECT_ROOT / "evals" / "score_benchmark.py"
 
 POLL_INTERVAL_SECONDS = 1.0
-LEASE_SECONDS = 60
-HEARTBEAT_INTERVAL_SECONDS = 15
+DEFAULT_LEASE_SECONDS = 60
+MAX_HEARTBEAT_INTERVAL_SECONDS = 15
+
+
+def _lease_seconds() -> int:
+    return get_settings().external_evaluation_lease_seconds
+
+
+def _heartbeat_interval(lease_seconds: int) -> float:
+    return max(1.0, min(MAX_HEARTBEAT_INTERVAL_SECONDS, lease_seconds / 3))
 
 
 def _encryption_key() -> str | None:
@@ -140,14 +148,16 @@ def _heartbeat_loop(
     job_id: str,
     worker_id: str,
     session_factory,
+    lease_seconds: int,
 ) -> None:
-    while not stop_event.wait(HEARTBEAT_INTERVAL_SECONDS):
+    heartbeat_interval = _heartbeat_interval(lease_seconds)
+    while not stop_event.wait(heartbeat_interval):
         try:
             renewed = renew_lease(
                 session_factory,
                 job_id=job_id,
                 worker_id=worker_id,
-                lease_seconds=LEASE_SECONDS,
+                lease_seconds=lease_seconds,
             )
             if not renewed:
                 logger.warning("Lease for job %s is no longer owned by this worker.", job_id)
@@ -164,6 +174,7 @@ def process_claimed_job(
     job_id = job["job_id"]
     worker_id = job["worker_id"]
     heartbeat_stop = threading.Event()
+    lease_seconds = int(job.get("lease_seconds", _lease_seconds()))
     heartbeat = threading.Thread(
         target=_heartbeat_loop,
         kwargs={
@@ -171,6 +182,7 @@ def process_claimed_job(
             "job_id": job_id,
             "worker_id": worker_id,
             "session_factory": session_factory,
+            "lease_seconds": lease_seconds,
         },
         name=f"job-heartbeat-{job_id[:8]}",
         daemon=True,
@@ -225,7 +237,7 @@ def process_claimed_job(
             logger.warning("Job %s failed after its lease was reclaimed.", job_id)
     finally:
         heartbeat_stop.set()
-        heartbeat.join(timeout=HEARTBEAT_INTERVAL_SECONDS + 1)
+        heartbeat.join(timeout=_heartbeat_interval(lease_seconds) + 1)
 
 
 def run_worker_once(
@@ -234,11 +246,14 @@ def run_worker_once(
     session_factory=SessionLocal,
 ) -> bool:
     with session_factory() as session:
+        lease_seconds = _lease_seconds()
         job = claim_next_job(
             session,
             worker_id=worker_id,
-            lease_seconds=LEASE_SECONDS,
+            lease_seconds=lease_seconds,
         )
+        if job is not None:
+            job["lease_seconds"] = lease_seconds
     if job is None:
         return False
     logger.info(
