@@ -215,7 +215,7 @@ def test_start_external_evaluation_persists_job_for_separate_worker(
         files=files,
     )
 
-    assert response.status_code == 202
+    assert response.status_code == 202, response.text
     started = response.json()
     assert started["status"] == "queued"
     assert started["case_count"] == 1
