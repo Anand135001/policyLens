@@ -8,42 +8,35 @@ runner before it can safely execute user-supplied endpoints.
 from __future__ import annotations
 
 import ipaddress
-import json
 import re
 import socket
-import subprocess
-import sys
 import tempfile
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
-from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
 
-from app.core.config import PROJECT_ROOT, get_settings
+from app.core.config import get_settings
+from app.db.session import get_db
+from app.services.external_evaluation_jobs import (
+    create_job,
+    encrypt_bearer_token,
+    get_job,
+    serialize_job,
+)
 from evals.adapters.http import HttpRAGAdapter, RAGConnectionError
 from evals.cli import CLIError, validate_benchmark
-from evals.engine.runner import run_benchmark
 from evals.schemas.rag import RAGRequest
 
 
 router = APIRouter(prefix="/evaluations/external", tags=["External evaluations"])
 
-RUNS_DIR = PROJECT_ROOT / "evals" / "runs"
-SCORER_PATH = PROJECT_ROOT / "evals" / "score_benchmark.py"
-
 MAX_BENCHMARK_FILE_BYTES = 5 * 1024 * 1024
 MAX_BENCHMARK_CASES = 500
 MAX_TIMEOUT_SECONDS = 120.0
 MAX_TOP_K = 50
-
-_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="policylens-eval")
-_JOBS: dict[str, dict[str, Any]] = {}
-_JOBS_LOCK = threading.Lock()
 
 
 def _settings():
@@ -217,114 +210,6 @@ def _safe_project_name(value: str) -> str:
     return cleaned[:48]
 
 
-def _update_job(job_id: str, **values: Any) -> None:
-    with _JOBS_LOCK:
-        job = _JOBS.get(job_id)
-        if job is not None:
-            job.update(values)
-            job["updated_at"] = datetime.now(timezone.utc).isoformat()
-
-
-def _execute_job(
-    *,
-    job_id: str,
-    project_name: str,
-    endpoint: str,
-    bearer_token: str | None,
-    timeout_seconds: float,
-    top_k: int,
-    mode: str,
-    cases: list[dict],
-    evidence: list[dict],
-) -> None:
-    _update_job(
-        job_id,
-        status="running",
-        started_at=datetime.now(timezone.utc).isoformat(),
-    )
-
-    run_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        + "_"
-        + uuid4().hex[:6]
-    )
-    output_path = RUNS_DIR / f"{project_name}_{run_id}.jsonl"
-    parsed = urlsplit(endpoint)
-    safe_endpoint = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
-    retrieval_only = mode == "retrieval-only"
-
-    try:
-        RUNS_DIR.mkdir(parents=True, exist_ok=True)
-        with HttpRAGAdapter(
-            endpoint=endpoint,
-            timeout_seconds=timeout_seconds,
-            headers=_headers(bearer_token),
-            top_k=top_k,
-            retrieval_only=retrieval_only,
-        ) as adapter:
-            run_benchmark(
-                adapter=adapter,
-                cases=cases,
-                evidence=evidence,
-                output_path=output_path,
-                run_id=run_id,
-                system_metadata={
-                    "system_name": project_name,
-                    "retrieval_method": "external_http",
-                    "connection_type": "http",
-                    "connection_endpoint": safe_endpoint,
-                    "retrieval_only": retrieval_only,
-                    "top_k": top_k,
-                    "benchmark_source": "ui_upload",
-                },
-            )
-
-        completed = subprocess.run(
-            [
-                sys.executable,
-                str(SCORER_PATH),
-                "--input",
-                str(output_path),
-                "--top-k",
-                str(top_k),
-            ],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if completed.returncode != 0:
-            details = (completed.stderr or completed.stdout or "").strip()
-            raise RuntimeError(
-                "The benchmark ran, but scoring failed."
-                + (f" {details[-1200:]}" if details else "")
-            )
-
-        score_path = output_path.with_name(f"{output_path.stem}_scores.json")
-        with score_path.open("r", encoding="utf-8") as score_file:
-            score_data = json.load(score_file)
-
-        _update_job(
-            job_id,
-            status="succeeded",
-            run_id=score_data["run_id"],
-            completed_at=datetime.now(timezone.utc).isoformat(),
-            case_count=score_data.get("case_count"),
-            score_file=score_path.name,
-        )
-    except Exception as exc:
-        message = str(exc)
-        if bearer_token:
-            message = message.replace(bearer_token, "[redacted]")
-        _update_job(
-            job_id,
-            status="failed",
-            error=message[:1600],
-            run_id=run_id if output_path.exists() else None,
-            completed_at=datetime.now(timezone.utc).isoformat(),
-        )
-
-
 @router.get("/status", summary="Check external evaluation availability")
 def external_evaluation_status():
     settings = _settings()
@@ -336,8 +221,10 @@ def external_evaluation_status():
         "enabled": enabled,
         "environment": settings.environment,
         "local_development_only": True,
+        "durable_queue": True,
+        "separate_worker_required": enabled,
         "message": (
-            "External evaluation runner is ready."
+            "External evaluation queue is ready. Start the separate worker process to execute queued jobs."
             if enabled
             else "Enable the external evaluation runner in a local development environment."
         ),
@@ -411,6 +298,7 @@ async def start_external_evaluation(
     versions_file: UploadFile = File(...),
     evidence_file: UploadFile = File(...),
     cases_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
 ):
     _require_feature()
     safe_endpoint = _validate_endpoint(endpoint, bearer_token=bearer_token)
@@ -440,38 +328,25 @@ async def start_external_evaluation(
     }
     cases, evidence = _validate_uploaded_benchmark(files)
 
-    with _JOBS_LOCK:
-        active_jobs = sum(
-            1 for job in _JOBS.values()
-            if job["status"] in {"queued", "running"}
+    settings = _settings()
+    encryption_key = (
+        settings.external_evaluation_encryption_key.get_secret_value()
+        if settings.external_evaluation_encryption_key is not None
+        else None
+    )
+    try:
+        bearer_token_ciphertext = encrypt_bearer_token(
+            bearer_token,
+            encryption_key,
         )
-        if active_jobs >= 1:
-            raise HTTPException(
-                status_code=409,
-                detail="An evaluation is already running. Wait for it to finish before starting another.",
-            )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-        job_id = uuid4().hex
-        now = datetime.now(timezone.utc).isoformat()
-        _JOBS[job_id] = {
-            "job_id": job_id,
-            "status": "queued",
-            "project_name": project_name.strip()[:80],
-            "run_id": None,
-            "case_count": len(cases),
-            "error": None,
-            "created_at": now,
-            "updated_at": now,
-            "started_at": None,
-            "completed_at": None,
-        }
-
-    _EXECUTOR.submit(
-        _execute_job,
-        job_id=job_id,
-        project_name=safe_project_name,
+    job = create_job(
+        db,
         endpoint=safe_endpoint,
-        bearer_token=bearer_token,
+        project_name=safe_project_name,
+        bearer_token_ciphertext=bearer_token_ciphertext,
         timeout_seconds=timeout_seconds,
         top_k=top_k,
         mode=mode,
@@ -480,20 +355,22 @@ async def start_external_evaluation(
     )
 
     return {
-        "job_id": job_id,
-        "status": "queued",
-        "case_count": len(cases),
+        "job_id": job.job_id,
+        "status": job.status,
+        "case_count": job.case_count,
     }
 
 
 @router.get("/jobs/{job_id}", summary="Get external evaluation job status")
-def get_external_evaluation_job(job_id: str):
+def get_external_evaluation_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+):
     _require_feature()
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise HTTPException(status_code=404, detail="Evaluation job not found.")
 
-    with _JOBS_LOCK:
-        job = _JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Evaluation job not found.")
-        return dict(job)
+    job = get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Evaluation job not found.")
+    return serialize_job(job)
