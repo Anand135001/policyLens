@@ -266,6 +266,8 @@ The external API accepts the standard RAGRequest and returns answer text, retrie
 
 A complete deterministic HTTP integration demo (including a switch that deliberately returns stale evidence) is available in [examples/http_rag_demo](examples/http_rag_demo/README.md). See the [external RAG CLI guide](docs/external-rag-cli.md) for the response contract, authentication, benchmark format, and integration instructions.
 
+The Evaluations page also includes a local-development UI workflow for connecting an external HTTP RAG endpoint, uploading benchmark annotations, and starting a persisted evaluation job. It uses PostgreSQL for the durable queue and a separate worker process to execute jobs. See [the external RAG UI guide](docs/external-rag-ui.md) for the migration, API, worker, and optional bearer-token encryption setup.
+
 ## Run the PolicyLens benchmark
 
 These commands use the PolicyLens adapter and therefore require a working PostgreSQL database containing the expected document versions and benchmark corpus data.
