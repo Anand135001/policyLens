@@ -180,8 +180,8 @@ A deterministic HTTP RAG service and its annotated benchmark live in examples/ht
 
 - The CLI runs on the developer's machine and can reach a private/local RAG endpoint such as 127.0.0.1. The RAG endpoint does not need to be exposed to the public internet.
 - Use HTTPS for remote endpoints and environment variables for credentials.
-- The HTTP adapter does not perform hidden retries. Provider and application retries should be controlled by the RAG service and reflected in its metadata.
-- This CLI integration is intended to run against an endpoint the developer controls. Do not accept untrusted endpoint URLs in a shared server-side worker without adding SSRF protections, network egress controls, authentication, and tenant isolation.
+- The HTTP adapter does not follow redirects and limits each response body to 10 MB. It does not perform hidden retries. Provider and application retries should be controlled by the RAG service and reflected in its metadata.
+- This CLI integration is intended to run against an endpoint the developer controls. Do not accept untrusted endpoint URLs in a shared server-side worker without adding SSRF protections, network egress controls, authentication, and tenant isolation. A one-time DNS lookup is not sufficient protection against DNS rebinding.
 
 ## Current scope
 
