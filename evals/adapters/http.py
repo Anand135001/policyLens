@@ -13,6 +13,9 @@ from pydantic import ValidationError
 from evals.schemas.rag import RAGRequest, RAGResponse
 
 
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
+
 class RAGConnectionError(RuntimeError):
     """Raised when an external RAG endpoint cannot satisfy the PolicyLens contract."""
 
@@ -56,6 +59,7 @@ class HttpRAGAdapter:
         self._client = client or httpx.Client(
             timeout=httpx.Timeout(timeout_seconds),
             headers=dict(headers or {}),
+            follow_redirects=False,
         )
 
         if client is not None and headers:
@@ -76,7 +80,32 @@ class HttpRAGAdapter:
 
         started = perf_counter()
         try:
-            response = self._client.post(self.endpoint, json=payload)
+            with self._client.stream(
+                "POST",
+                self.endpoint,
+                json=payload,
+                follow_redirects=False,
+            ) as response:
+                content_length = response.headers.get("content-length")
+                if content_length:
+                    try:
+                        declared_length = int(content_length)
+                    except ValueError:
+                        declared_length = None
+                    if declared_length is not None and declared_length > MAX_RESPONSE_BYTES:
+                        raise RAGConnectionError(
+                            "RAG endpoint response exceeded the 10 MB size limit."
+                        )
+
+                response_body = bytearray()
+                for chunk in response.iter_bytes():
+                    if len(response_body) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise RAGConnectionError(
+                            "RAG endpoint response exceeded the 10 MB size limit."
+                        )
+                    response_body.extend(chunk)
+
+                response_status = response.status_code
         except httpx.TimeoutException as exc:
             raise RAGConnectionError(
                 f"RAG endpoint timed out ({exc.__class__.__name__})."
@@ -88,16 +117,17 @@ class HttpRAGAdapter:
 
         request_ms = (perf_counter() - started) * 1000
 
-        if not response.is_success:
-            body = response.text.strip().replace("\n", " ")[:400]
+        if not 200 <= response_status < 300:
+            response_text = response_body.decode("utf-8", errors="replace")
+            body = response_text.strip().replace("\n", " ")[:400]
             detail = f" Response: {body}" if body else ""
             raise RAGConnectionError(
-                f"RAG endpoint returned HTTP {response.status_code}.{detail}"
+                f"RAG endpoint returned HTTP {response_status}." + detail
             )
 
         try:
-            body: Any = response.json()
-        except ValueError as exc:
+            body: Any = json.loads(response_body)
+        except (ValueError, UnicodeDecodeError) as exc:
             raise RAGConnectionError(
                 "RAG endpoint returned invalid JSON."
             ) from exc
