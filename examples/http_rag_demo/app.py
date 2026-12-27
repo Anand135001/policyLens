@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from datetime import date
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Any
 
 from fastapi import FastAPI
@@ -35,6 +35,15 @@ app = FastAPI(
 ABSTENTION = (
     "I couldn't find sufficient evidence in the supplied handbook to answer this question."
 )
+
+
+def _query_delay_seconds() -> float:
+    """Read a bounded delay used only for worker crash-recovery demonstrations."""
+    try:
+        value = float(os.getenv("POLICYLENS_DEMO_QUERY_DELAY_SECONDS", "0"))
+    except ValueError:
+        return 0.0
+    return max(0.0, min(value, 30.0))
 
 CHUNKS = {
     "2024": {
@@ -61,6 +70,15 @@ def health() -> dict[str, str]:
 
 @app.post("/query")
 def query(payload: QueryRequest) -> dict[str, Any]:
+    delay_seconds = _query_delay_seconds()
+    if delay_seconds:
+        print(
+            f"Crash-recovery test delay: {delay_seconds:.1f}s "
+            f"(case_id={payload.case_id or 'unknown'})",
+            flush=True,
+        )
+        sleep(delay_seconds)
+
     retrieval_started = perf_counter()
     question = payload.question.casefold()
     options = payload.metadata.get("policylens", {})

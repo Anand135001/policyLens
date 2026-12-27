@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         "testing",
         "staging",
         "production",
-    ] = "development"
+    ] = "production"
 
     model_config = SettingsConfigDict(
         env_file= PROJECT_ROOT / ".env",
@@ -64,6 +64,13 @@ class Settings(BaseSettings):
         validation_alias="OPENROUTER_API_KEY",
     )
     
+    # The UI runner is deliberately local-development-only until authenticated,
+    # isolated execution is available for hosted deployments.
+    external_evaluations_enabled: bool = False
+    allow_private_rag_endpoints: bool = False
+    external_evaluation_encryption_key: SecretStr | None = None
+    external_evaluation_lease_seconds: int = Field(default=60, ge=10, le=3600)
+
     openrouter_model: str = Field(
         default="openrouter/free",
         validation_alias="OPENROUTER_MODEL",
